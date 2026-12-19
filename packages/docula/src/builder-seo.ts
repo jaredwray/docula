@@ -3,6 +3,7 @@ import { Writr, type WritrOptions } from "writr";
 import {
 	buildAbsoluteSiteUrl,
 	escapeXml,
+	isConfinedRegularFile,
 	normalizePathForUrl,
 	summarizeMarkdown,
 } from "./builder-utils.js";
@@ -295,7 +296,8 @@ export async function buildRobotsPage(options: DoculaOptions): Promise<void> {
 
 	await fs.promises.mkdir(output, { recursive: true });
 
-	await (fs.existsSync(`${sitePath}/robots.txt`)
-		? fs.promises.copyFile(`${sitePath}/robots.txt`, robotsPath)
+	const siteRobotsPath = `${sitePath}/robots.txt`;
+	await (isConfinedRegularFile(siteRobotsPath, sitePath)
+		? fs.promises.copyFile(siteRobotsPath, robotsPath)
 		: fs.promises.writeFile(robotsPath, "User-agent: *\nDisallow:"));
 }

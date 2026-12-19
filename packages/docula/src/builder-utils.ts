@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import path from "node:path";
 
 export function buildUrlPath(...segments: (string | undefined)[]): string {
@@ -43,6 +44,78 @@ export function isPathWithinBasePath(
 		relativePath === "" ||
 		(!relativePath.startsWith("..") && !path.isAbsolute(relativePath))
 	);
+}
+
+/**
+ * Return true when value contains a `.` or `..` path segment.
+ * Empty values are safe. Callers use this for output subdirectory names.
+ */
+export function hasUnsafePathSegment(value: string): boolean {
+	if (value === "") {
+		return false;
+	}
+
+	return value
+		.split(/[\\/]/)
+		.some((segment) => segment === "." || segment === "..");
+}
+
+/**
+ * Return true when filePath is a regular file and its real path stays
+ * inside basePath. Symbolic links return false.
+ */
+export function isConfinedRegularFile(
+	filePath: string,
+	basePath: string,
+): boolean {
+	try {
+		const stats = fs.lstatSync(filePath);
+		if (!stats.isFile() || stats.isSymbolicLink()) {
+			return false;
+		}
+
+		const realFile = fs.realpathSync(filePath);
+		const realBase = fs.realpathSync(basePath);
+		return isPathWithinBasePath(realFile, realBase);
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * Return true when dirPath is a real directory and its real path stays
+ * inside basePath. Symbolic links return false.
+ */
+export function isConfinedDirectory(
+	dirPath: string,
+	basePath: string,
+): boolean {
+	try {
+		const stats = fs.lstatSync(dirPath);
+		if (!stats.isDirectory() || stats.isSymbolicLink()) {
+			return false;
+		}
+
+		const realDir = fs.realpathSync(dirPath);
+		const realBase = fs.realpathSync(basePath);
+		return isPathWithinBasePath(realDir, realBase);
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * Resolve candidate against the output root and throw when the result
+ * leaves that root.
+ */
+export function assertInsideOutput(output: string, candidate: string): string {
+	const resolvedOutput = path.resolve(output);
+	const resolvedCandidate = path.resolve(candidate);
+	if (!isPathWithinBasePath(resolvedCandidate, resolvedOutput)) {
+		throw new Error("Output path leaves the output directory");
+	}
+
+	return resolvedCandidate;
 }
 
 export function toPosixPath(filePath: string): string {

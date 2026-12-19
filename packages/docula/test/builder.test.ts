@@ -1743,6 +1743,15 @@ describe("DoculaBuilder", () => {
 				"No site url options provided",
 			);
 		});
+		it("should reject output path options with parent segments", () => {
+			const builder = new DoculaBuilder();
+			const options = new DoculaOptions();
+			options.quiet = true;
+			options.docsPath = "../../escaped-docs";
+			expect(() => builder.validateOptions(options)).toThrow(
+				"docsPath must stay inside the output directory",
+			);
+		});
 	});
 
 	describe("Docula Builder - Get Data", () => {

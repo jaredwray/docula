@@ -28,22 +28,6 @@ const BLOCKED_IPV4_RANGES = new Set<string>([
 	"amt",
 ]);
 
-const BLOCKED_IPV6_RANGES = new Set<string>([
-	"unspecified",
-	"linkLocal",
-	"multicast",
-	"loopback",
-	"uniqueLocal",
-	"discard",
-	"rfc6145",
-	"rfc6052",
-	"teredo",
-	"benchmarking",
-	"amt",
-	"as112v6",
-	"reserved",
-]);
-
 export class SsrfBlockedError extends Error {
 	constructor(message: string) {
 		super(message);
@@ -90,7 +74,7 @@ export function isPrivateIp(ip: string): boolean {
 	}
 
 	if (range !== "unicast") {
-		return BLOCKED_IPV6_RANGES.has(range);
+		return true;
 	}
 
 	// IPv4-compatible (::a.b.c.d): first 96 bits zero, last 32 bits the v4.

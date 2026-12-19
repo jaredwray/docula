@@ -6,6 +6,7 @@ import { pathToFileURL } from "node:url";
 import updateNotifier from "update-notifier";
 import doculaPkg from "../package.json" with { type: "json" };
 import { DoculaBuilder } from "./builder.js";
+import { isConfinedDirectory, isPathWithinBasePath } from "./builder-utils.js";
 import { DoculaConsole } from "./console.js";
 import {
 	doculaconfigmjs,
@@ -416,7 +417,18 @@ export default class Docula {
 		const outputName = templatePath
 			? path.basename(resolvedTemplatePath)
 			: templateName;
-		const dest = path.join(sitePath, "templates", outputName);
+		const templatesRoot = path.join(sitePath, "templates");
+		const dest = path.join(templatesRoot, outputName);
+		if (
+			!isPathWithinBasePath(path.resolve(dest), path.resolve(templatesRoot))
+		) {
+			throw new Error("Template destination leaves the templates directory");
+		}
+
+		fs.mkdirSync(templatesRoot, { recursive: true });
+		if (!isConfinedDirectory(templatesRoot, sitePath)) {
+			throw new Error("Template destination leaves the templates directory");
+		}
 
 		if (fs.existsSync(dest) && !overwrite) {
 			this._console.error(

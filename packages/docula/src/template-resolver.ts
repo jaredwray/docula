@@ -185,15 +185,13 @@ export function resolveTemplatePath(
 		return templatePath;
 	}
 
-	// Resolve to a built-in template
-	const resolvedPath = path.join(getBuiltInTemplatesDir(), templateName);
-
-	if (!fs.existsSync(resolvedPath)) {
-		const available = listBuiltInTemplates();
+	// Accept only an exact built-in template name.
+	const available = listBuiltInTemplates();
+	if (!available.includes(templateName)) {
 		throw new Error(
 			`Built-in template "${templateName}" not found. Available templates: ${available.join(", ")}`,
 		);
 	}
 
-	return resolvedPath;
+	return path.join(getBuiltInTemplatesDir(), templateName);
 }

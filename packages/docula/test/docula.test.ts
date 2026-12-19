@@ -324,6 +324,40 @@ describe("docula", () => {
 			fs.rmSync(temporarySitePath, { recursive: true, force: true });
 		}
 	});
+	it("should reject a template name that leaves the templates directory", () => {
+		const docula = new Docula(cloneDefaultOptions(true));
+		const temporarySitePath = makeTempDir("download-template-escape");
+		const outside = makeTempDir("download-template-escape-out");
+		fs.writeFileSync(path.join(outside, "marker.txt"), "DOWNLOAD-ESCAPE");
+
+		expect(() =>
+			docula.downloadTemplate(temporarySitePath, "", "../src", false),
+		).toThrow('Built-in template "../src" not found');
+		expect(fs.existsSync(path.join(temporarySitePath, "..", "src"))).toBe(
+			false,
+		);
+		expect(fs.readdirSync(outside)).toEqual(["marker.txt"]);
+	});
+	it("should reject a download destination that leaves the templates directory", () => {
+		const docula = new Docula(cloneDefaultOptions(true));
+		const temporarySitePath = makeTempDir("download-template-dest");
+		const customTemplatePath = `${temporarySitePath}/..`;
+
+		expect(() =>
+			docula.downloadTemplate(temporarySitePath, customTemplatePath, "", false),
+		).toThrow("Template destination leaves the templates directory");
+	});
+	it("should reject a templates directory that is a symbolic link", () => {
+		const docula = new Docula(cloneDefaultOptions(true));
+		const temporarySitePath = makeTempDir("download-template-link");
+		const outside = makeTempDir("download-template-link-out");
+		fs.symlinkSync(outside, path.join(temporarySitePath, "templates"));
+
+		expect(() =>
+			docula.downloadTemplate(temporarySitePath, "", "modern", false),
+		).toThrow("Template destination leaves the templates directory");
+		expect(fs.existsSync(path.join(outside, "modern"))).toBe(false);
+	});
 	it("should get the package version", () => {
 		const docula = new Docula(cloneDefaultOptions(true));
 		const packageJson = fs.readFileSync("./package.json", "utf8");

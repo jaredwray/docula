@@ -1,16 +1,22 @@
+import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+	assertInsideOutput,
 	buildAbsoluteSiteUrl,
 	buildGtmEnvironmentParams,
 	buildUrlPath,
 	escapeXml,
+	hasUnsafePathSegment,
+	isConfinedDirectory,
+	isConfinedRegularFile,
 	isPathWithinBasePath,
 	isRemoteUrl,
 	normalizePathForUrl,
 	summarizeMarkdown,
 	toPosixPath,
 } from "../src/builder-utils.js";
+import { makeTempDir } from "./test-helpers.js";
 
 describe("builder-utils", () => {
 	describe("buildUrlPath", () => {
@@ -77,6 +83,98 @@ describe("builder-utils", () => {
 
 		it("returns false for a parent traversal", () => {
 			expect(isPathWithinBasePath(path.join(base, ".."), base)).toBe(false);
+		});
+	});
+
+	describe("hasUnsafePathSegment", () => {
+		it("allows empty values and plain subdirectory names", () => {
+			expect(hasUnsafePathSegment("")).toBe(false);
+			expect(hasUnsafePathSegment("docs")).toBe(false);
+			expect(hasUnsafePathSegment("guides/v1")).toBe(false);
+		});
+
+		it("rejects dot and parent segments", () => {
+			expect(hasUnsafePathSegment(".")).toBe(true);
+			expect(hasUnsafePathSegment("..")).toBe(true);
+			expect(hasUnsafePathSegment("docs/../escaped")).toBe(true);
+			expect(hasUnsafePathSegment("docs/./nested")).toBe(true);
+		});
+	});
+
+	describe("isConfinedRegularFile", () => {
+		it("accepts a regular file inside the base path", () => {
+			const base = makeTempDir("confined-file");
+			const filePath = path.join(base, "readme.md");
+			fs.writeFileSync(filePath, "ok");
+			expect(isConfinedRegularFile(filePath, base)).toBe(true);
+		});
+
+		it("rejects a missing path, a directory, and a symbolic link", () => {
+			const base = makeTempDir("confined-file-reject");
+			const outside = makeTempDir("confined-file-outside");
+			const target = path.join(outside, "secret.txt");
+			fs.writeFileSync(target, "secret");
+			fs.mkdirSync(path.join(base, "folder"));
+			fs.symlinkSync(target, path.join(base, "link.txt"));
+
+			expect(isConfinedRegularFile(path.join(base, "missing.txt"), base)).toBe(
+				false,
+			);
+			expect(isConfinedRegularFile(path.join(base, "folder"), base)).toBe(
+				false,
+			);
+			expect(isConfinedRegularFile(path.join(base, "link.txt"), base)).toBe(
+				false,
+			);
+		});
+
+		it("rejects a regular file whose real path leaves the base path", () => {
+			const base = makeTempDir("confined-file-parent");
+			const outside = makeTempDir("confined-file-parent-out");
+			fs.writeFileSync(path.join(outside, "note.txt"), "note");
+			fs.symlinkSync(outside, path.join(base, "docs"));
+			expect(
+				isConfinedRegularFile(path.join(base, "docs", "note.txt"), base),
+			).toBe(false);
+		});
+	});
+
+	describe("isConfinedDirectory", () => {
+		it("accepts a real directory inside the base path", () => {
+			const base = makeTempDir("confined-dir");
+			const dirPath = path.join(base, "docs");
+			fs.mkdirSync(dirPath);
+			expect(isConfinedDirectory(dirPath, base)).toBe(true);
+		});
+
+		it("rejects a missing path, a file, and a symbolic link", () => {
+			const base = makeTempDir("confined-dir-reject");
+			const outside = makeTempDir("confined-dir-outside");
+			fs.writeFileSync(path.join(base, "file.txt"), "x");
+			fs.symlinkSync(outside, path.join(base, "link"));
+
+			expect(isConfinedDirectory(path.join(base, "missing"), base)).toBe(false);
+			expect(isConfinedDirectory(path.join(base, "file.txt"), base)).toBe(
+				false,
+			);
+			expect(isConfinedDirectory(path.join(base, "link"), base)).toBe(false);
+		});
+	});
+
+	describe("assertInsideOutput", () => {
+		it("returns the resolved path when it stays inside output", () => {
+			const output = makeTempDir("assert-output");
+			const candidate = path.join(output, "docs", "index.html");
+			expect(assertInsideOutput(output, candidate)).toBe(
+				path.resolve(candidate),
+			);
+		});
+
+		it("throws when the path leaves the output directory", () => {
+			const output = makeTempDir("assert-output-escape");
+			expect(() =>
+				assertInsideOutput(output, path.join(output, "..", "escaped.html")),
+			).toThrow("Output path leaves the output directory");
 		});
 	});
 

@@ -1,5 +1,6 @@
 import path from "node:path";
 import process from "node:process";
+import { hasUnsafePathSegment } from "./builder-utils.js";
 import type { DoculaSection } from "./types.js";
 
 function trimSlashes(value: string): string {
@@ -8,6 +9,15 @@ function trimSlashes(value: string): string {
 	while (start < end && value[start] === "/") start++;
 	while (end > start && value[end - 1] === "/") end--;
 	return value.slice(start, end);
+}
+
+function normalizeOutputPath(name: string, value: string): string {
+	const trimmed = trimSlashes(value);
+	if (hasUnsafePathSegment(trimmed)) {
+		throw new Error(`${name} must stay inside the output directory`);
+	}
+
+	return trimmed;
 }
 
 function trimTrailingSlashes(value: string): string {
@@ -445,18 +455,21 @@ export class DoculaOptions {
 			options.docsPath !== undefined &&
 			typeof options.docsPath === "string"
 		) {
-			this.docsPath = trimSlashes(options.docsPath);
+			this.docsPath = normalizeOutputPath("docsPath", options.docsPath);
 		}
 
 		if (options.apiPath !== undefined && typeof options.apiPath === "string") {
-			this.apiPath = trimSlashes(options.apiPath);
+			this.apiPath = normalizeOutputPath("apiPath", options.apiPath);
 		}
 
 		if (
 			options.changelogPath !== undefined &&
 			typeof options.changelogPath === "string"
 		) {
-			this.changelogPath = trimSlashes(options.changelogPath);
+			this.changelogPath = normalizeOutputPath(
+				"changelogPath",
+				options.changelogPath,
+			);
 		}
 
 		if (

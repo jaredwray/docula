@@ -174,7 +174,7 @@ describe("DoculaBuilder - Changelog", () => {
 			expect(entry.draft).toBe(false);
 		});
 
-		it("should return cached entry when hashes match", () => {
+		it("should reparse a cached entry from the source file when hashes match", () => {
 			const builder = new DoculaBuilder(
 				Object.assign(new DoculaOptions(), { quiet: true }),
 			);
@@ -211,8 +211,10 @@ describe("DoculaBuilder - Changelog", () => {
 			);
 
 			const matched = entries.find((e) => e.slug === "2025-01-15-new-feature");
-			expect(matched).toBe(cachedEntry);
-			expect(matched?.title).toBe("Cached Feature");
+			expect(matched).not.toBe(cachedEntry);
+			expect(matched?.title).toBe("New Feature Released");
+			expect(matched?.slug).toBe("2025-01-15-new-feature");
+			expect(matched?.generatedHtml).not.toBe("<p>cached content</p>");
 		});
 
 		it("should parse a changelog entry correctly", () => {

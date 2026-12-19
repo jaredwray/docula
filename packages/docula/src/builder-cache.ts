@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { Hashery } from "hashery";
+import { isConfinedRegularFile } from "./builder-utils.js";
 import type { DoculaConsole } from "./console.js";
 import type { DoculaOptions } from "./options.js";
 import type {
@@ -136,6 +137,10 @@ export function hashSourceFiles(
 		return hashes;
 	}
 
+	if (fs.lstatSync(dir).isSymbolicLink()) {
+		return hashes;
+	}
+
 	const files = listFilesRecursive(dir);
 	for (const file of files) {
 		const fullPath = path.join(dir, file);
@@ -184,7 +189,7 @@ export function hasAssetsChanged(
 	];
 	for (const file of assetFiles) {
 		const filePath = path.join(sitePath, file);
-		if (fs.existsSync(filePath)) {
+		if (isConfinedRegularFile(filePath, sitePath)) {
 			const fileHash = hashFile(hash, filePath);
 			if (previousAssets[file] !== fileHash) {
 				return true;
@@ -198,7 +203,10 @@ export function hasAssetsChanged(
 	// source lives outside sitePath, so we hash it separately under a
 	// dedicated key and fall back to detecting newly-added or removed files
 	// when the option is enabled and no site README is present.
-	const siteReadmeExists = fs.existsSync(path.join(sitePath, "README.md"));
+	const siteReadmeExists = isConfinedRegularFile(
+		path.join(sitePath, "README.md"),
+		sitePath,
+	);
 	const shouldTrackRootReadme = autoReadme === true && !siteReadmeExists;
 	if (shouldTrackRootReadme || previousAssets.__autoReadme !== undefined) {
 		const rootReadmePath = path.join(process.cwd(), "README.md");
@@ -235,6 +243,11 @@ export function hashAssetAndCheckSkip(
 	currentAssets: Record<string, string>,
 ): boolean {
 	if (!fs.existsSync(sourcePath)) {
+		return true;
+	}
+
+	const stats = fs.lstatSync(sourcePath);
+	if (!stats.isFile() || stats.isSymbolicLink()) {
 		return true;
 	}
 

@@ -70,8 +70,11 @@ import {
 	resolveOpenGraphData as _resolveOpenGraphData,
 } from "./builder-seo.js";
 import {
+	assertInsideOutput,
 	buildGtmEnvironmentParams,
 	buildUrlPath,
+	hasUnsafePathSegment,
+	isConfinedRegularFile,
 	isRemoteUrl,
 } from "./builder-utils.js";
 import { DoculaConsole } from "./console.js";
@@ -232,7 +235,10 @@ export class DoculaBuilder {
 		const autoReadmeResult = await this.autoReadme();
 		const siteReadmeExists =
 			!autoReadmeResult &&
-			fs.existsSync(path.join(this.options.sitePath, "README.md"));
+			isConfinedRegularFile(
+				path.join(this.options.sitePath, "README.md"),
+				this.options.sitePath,
+			);
 
 		// Set the site options
 		const doculaData: DoculaData = {
@@ -276,7 +282,10 @@ export class DoculaBuilder {
 		// one auto-generated from their logo.
 		const faviconCandidates = ["favicon.ico", "logo.svg", "logo.png"];
 		const resolvedFavicon = faviconCandidates.find((file) =>
-			fs.existsSync(path.join(this.options.sitePath, file)),
+			isConfinedRegularFile(
+				path.join(this.options.sitePath, file),
+				this.options.sitePath,
+			),
 		);
 		if (resolvedFavicon) {
 			doculaData.faviconUrl = buildUrlPath(
@@ -766,10 +775,12 @@ export class DoculaBuilder {
 		);
 
 		// Copy non-markdown assets from changelog/ to output
+		const changelogOutput = `${this.options.output}/${this.options.changelogPath}`;
+		assertInsideOutput(this.options.output, changelogOutput);
 		copyContentAssets(
 			this._options,
 			`${doculaData.sitePath}/changelog`,
-			`${this.options.output}/${this.options.changelogPath}`,
+			changelogOutput,
 		);
 
 		// Copy assets from each document's source directory into its output directory
@@ -829,6 +840,16 @@ export class DoculaBuilder {
 		if (!options.siteUrl) {
 			throw new Error("No site url options provided");
 		}
+
+		for (const [name, value] of [
+			["docsPath", options.docsPath],
+			["apiPath", options.apiPath],
+			["changelogPath", options.changelogPath],
+		] as const) {
+			if (hasUnsafePathSegment(value)) {
+				throw new Error(`${name} must stay inside the output directory`);
+			}
+		}
 	}
 
 	public async autoReadme(): Promise<
@@ -839,7 +860,7 @@ export class DoculaBuilder {
 		}
 
 		const siteReadmePath = path.join(this._options.sitePath, "README.md");
-		if (fs.existsSync(siteReadmePath)) {
+		if (isConfinedRegularFile(siteReadmePath, this._options.sitePath)) {
 			return undefined;
 		}
 
@@ -1115,7 +1136,12 @@ export class DoculaBuilder {
 			// duplicate the site title already present in the <title> tag.
 			const content = data.readmeContent.replace(/^\s*#\s+[^\r\n]*[\r\n]*/, "");
 			htmlReadme = await new Writr(content, writrOptions).render();
-		} else if (fs.existsSync(`${data.sitePath}/README.md`)) {
+		} else if (
+			isConfinedRegularFile(
+				path.join(data.sitePath, "README.md"),
+				data.sitePath,
+			)
+		) {
 			const readmeContent = fs.readFileSync(
 				`${data.sitePath}/README.md`,
 				"utf8",
@@ -1130,7 +1156,7 @@ export class DoculaBuilder {
 		data: DoculaData,
 	): Promise<string | undefined> {
 		const announcementPath = `${data.sitePath}/announcement.md`;
-		if (fs.existsSync(announcementPath)) {
+		if (isConfinedRegularFile(announcementPath, data.sitePath)) {
 			const announcementContent = fs.readFileSync(announcementPath, "utf8");
 			return new Writr(announcementContent, writrOptions).render();
 		}
@@ -1145,15 +1171,19 @@ export class DoculaBuilder {
 			const docsOutputDir = resolvedDocsPath
 				? `${data.output}/${resolvedDocsPath}`
 				: `${data.output}`;
+			assertInsideOutput(data.output, docsOutputDir);
 			await fs.promises.mkdir(docsOutputDir, { recursive: true });
 			data.sidebarItems = this.generateSidebarItems(data);
 
 			const promises = data.documents.map(async (document) => {
 				const folder = document.urlPath.split("/").slice(0, -1).join("/");
-				await fs.promises.mkdir(`${data.output}/${folder}`, {
+				const folderPath = `${data.output}/${folder}`;
+				assertInsideOutput(data.output, folderPath);
+				await fs.promises.mkdir(folderPath, {
 					recursive: true,
 				});
 				const slug = `${data.output}${document.urlPath}`;
+				assertInsideOutput(data.output, slug);
 				let editPageDocUrl: string | undefined;
 				if (data.editPageUrl) {
 					const docsRoot = path.join(data.sitePath, "docs");

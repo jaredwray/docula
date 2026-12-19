@@ -5,6 +5,7 @@ import { Writr, type WritrOptions } from "writr";
 import { type ApiSpecData, parseOpenApiSpec } from "./api-parser.js";
 import { resolveJsonLd, resolveOpenGraphData } from "./builder-seo.js";
 import {
+	assertInsideOutput,
 	buildAbsoluteSiteUrl,
 	isPathWithinBasePath,
 	isRemoteUrl,
@@ -245,6 +246,7 @@ export async function renderCombinedApiContent(
 		// Derive the output directory from the URL's parent path
 		const urlDir = spec.url.replace(/[?#].*$/, "").replace(/\/[^/]+$/, "");
 		const specOutputDir = `${data.output}/${urlDir}`;
+		assertInsideOutput(data.output, specOutputDir);
 		await copySpecSourceFile(data, spec.url, specOutputDir);
 		const apiSpec = await parseAndRenderSpec(data, spec.url);
 		apiSpecs.push({
@@ -283,6 +285,7 @@ export async function buildAllApiPages(
 	}
 
 	const outputDir = `${data.output}/${data.apiPath}`;
+	assertInsideOutput(data.output, outputDir);
 	await fs.promises.mkdir(outputDir, { recursive: true });
 	const content = await renderCombinedApiContent(ecto, data);
 	await fs.promises.writeFile(`${outputDir}/index.html`, content, "utf8");
@@ -369,6 +372,7 @@ export async function buildApiPage(
 	}
 
 	const apiDir = `${data.output}/${data.apiPath}`;
+	assertInsideOutput(data.output, apiDir);
 	await fs.promises.mkdir(apiDir, { recursive: true });
 	const apiContent = await renderApiContent(ecto, data);
 	await fs.promises.writeFile(`${apiDir}/index.html`, apiContent, "utf8");

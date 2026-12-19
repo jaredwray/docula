@@ -6,7 +6,12 @@ import {
 	hashFile,
 	listFilesRecursive,
 } from "./builder-cache.js";
-import { isPathWithinBasePath } from "./builder-utils.js";
+import {
+	assertInsideOutput,
+	isConfinedDirectory,
+	isConfinedRegularFile,
+	isPathWithinBasePath,
+} from "./builder-utils.js";
 import type { DoculaConsole } from "./console.js";
 import type { DoculaOptions } from "./options.js";
 import type { DoculaData } from "./types.js";
@@ -52,6 +57,10 @@ export function copyPublicFolder(
 	const publicPath = `${sitePath}/public`;
 
 	if (!fs.existsSync(publicPath)) {
+		return;
+	}
+
+	if (!isConfinedDirectory(publicPath, sitePath)) {
 		return;
 	}
 
@@ -144,19 +153,28 @@ export function copyDocumentSiblingAssets(
 
 	for (const document of data.documents) {
 		const sourceDir = path.dirname(document.documentPath);
+		if (
+			!isPathWithinBasePath(
+				path.resolve(sourceDir),
+				path.resolve(data.sitePath),
+			)
+		) {
+			continue;
+		}
+
 		const outputDir = `${data.output}${path.dirname(document.urlPath)}`;
+		assertInsideOutput(data.output, outputDir);
 		const availableAssets = listContentAssets(options, sourceDir);
 
 		for (const assetRelPath of availableAssets) {
 			if (document.markdown.includes(assetRelPath)) {
 				const source = path.join(sourceDir, assetRelPath);
-				// Skip symbolic links to prevent copying sensitive files
-				/* v8 ignore next 3 -- @preserve */
-				if (fs.lstatSync(source).isSymbolicLink()) {
+				if (!isConfinedRegularFile(source, data.sitePath)) {
 					continue;
 				}
 
 				const target = path.join(outputDir, assetRelPath);
+				assertInsideOutput(data.output, target);
 				fs.mkdirSync(path.dirname(target), { recursive: true });
 				fs.copyFileSync(source, target);
 			}
@@ -275,6 +293,10 @@ export function copyContentAssets(
 		return;
 	}
 
+	if (!isConfinedDirectory(sourcePath, options.sitePath)) {
+		return;
+	}
+
 	const files = fs.readdirSync(sourcePath);
 
 	for (const file of files) {
@@ -298,6 +320,7 @@ export function copyContentAssets(
 		} else {
 			const ext = path.extname(file).toLowerCase();
 			if (options.allowedAssets.includes(ext)) {
+				assertInsideOutput(options.output, target);
 				fs.mkdirSync(targetPath, { recursive: true });
 				fs.copyFileSync(source, target);
 			}
@@ -330,6 +353,24 @@ export function mergeTemplateOverrides(
 	}
 
 	if (!fs.existsSync(overrideDir)) {
+		return resolvedTemplatePath;
+	}
+
+	const templatesDir = path.join(sitePath, "templates");
+	if (!isConfinedDirectory(templatesDir, sitePath)) {
+		return resolvedTemplatePath;
+	}
+
+	if (!isConfinedDirectory(overrideDir, sitePath)) {
+		return resolvedTemplatePath;
+	}
+
+	const cacheRoot = path.join(sitePath, ".cache");
+	if (fs.existsSync(cacheRoot) && !isConfinedDirectory(cacheRoot, sitePath)) {
+		return resolvedTemplatePath;
+	}
+
+	if (fs.existsSync(cacheDir) && !isConfinedDirectory(cacheDir, sitePath)) {
 		return resolvedTemplatePath;
 	}
 
