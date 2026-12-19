@@ -440,7 +440,7 @@ describe("DoculaBuilder - Documents", () => {
 		});
 	});
 
-	describe("Build Readme Section", async () => {
+	describe("Build Readme Section", () => {
 		it("should build the readme section", async () => {
 			const builder = new DoculaBuilder(
 				Object.assign(new DoculaOptions(), { quiet: true }),
@@ -485,7 +485,7 @@ describe("DoculaBuilder - Documents", () => {
 		});
 	});
 
-	describe("Build Announcement Section", async () => {
+	describe("Build Announcement Section", () => {
 		it("should return undefined when announcement.md does not exist", async () => {
 			const builder = new DoculaBuilder(
 				Object.assign(new DoculaOptions(), { quiet: true }),

@@ -77,7 +77,7 @@ describe("Github", () => {
 
 		delete process.env.GITHUB_TOKEN;
 	});
-	it("should be throw an error on 404", async () => {
+	it("should throw an error on 404 for contributors", async () => {
 		const errorResponse = {
 			response: {
 				status: 404,
@@ -91,7 +91,7 @@ describe("Github", () => {
 			`Repository ${defaultOptions.author}/${defaultOptions.repo} not found.`,
 		);
 	});
-	it("should be throw an error", async () => {
+	it("should throw an error for contributors", async () => {
 		const errorResponse = {
 			response: {
 				status: 500,
@@ -148,7 +148,7 @@ describe("Github", () => {
 		const result = await github.getReleases();
 		expect(result).toEqual([]);
 	});
-	it("should be throw an error on 404", async () => {
+	it("should throw an error on 404 for releases", async () => {
 		const errorResponse = {
 			response: {
 				status: 404,
@@ -162,7 +162,7 @@ describe("Github", () => {
 			`Repository ${defaultOptions.author}/${defaultOptions.repo} not found.`,
 		);
 	});
-	it("should be throw an error", async () => {
+	it("should throw an error for releases", async () => {
 		const errorResponse = {
 			response: {
 				status: 500,
