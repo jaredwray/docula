@@ -38,9 +38,7 @@ type FoundFile = {
 };
 
 type ResolveResult =
-	| { status: "ok"; file: FoundFile }
-	| { status: "bad" }
-	| { status: "missing" };
+	{ status: "ok"; file: FoundFile } | { status: "bad" } | { status: "missing" };
 
 /**
  * Serve files from `root` for Docula's local preview server.
