@@ -31,6 +31,6 @@
   "devDependencies": {
     "docula": "workspace:*",
     "dotenv": "^17.4.2",
-    "rimraf": "^6.1.4"
+    "rimraf": "^6.1.5"
   }
 }

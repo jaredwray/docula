@@ -83,9 +83,9 @@
     "@types/update-notifier": "^6.0.9",
     "@vitest/coverage-v8": "^5.1.2",
     "dotenv": "^17.4.2",
-    "rimraf": "^6.1.4",
+    "rimraf": "^6.1.5",
     "tsdown": "^0.23.10",
-    "tsx": "^4.23.15",
+    "tsx": "^4.23.16",
     "typescript": "^7.0.2",
     "vite": "^8.4.2",
     "vitest": "^5.1.2"
