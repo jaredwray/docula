@@ -213,6 +213,76 @@ describe("Github file caching", () => {
 		expect(github).toBeDefined();
 	});
 
+	it("should not write github cache files through a symbolic link", async () => {
+		const outside = makeTempDir("github-cache-out");
+		const outsideFile = path.join(outside, "github-data.json");
+		fs.writeFileSync(outsideFile, "ORIGINAL");
+		fs.mkdirSync(path.join(testCachePath, "github"), { recursive: true });
+		fs.symlinkSync(
+			outsideFile,
+			path.join(testCachePath, "github", "github-data.json"),
+		);
+
+		const github = new Github(defaultOptions, cacheConfig);
+		const githubReleases = vi
+			.spyOn(github, "getReleases")
+			.mockResolvedValue(githubMockReleases);
+		const githubContributors = vi
+			.spyOn(github, "getContributors")
+			.mockResolvedValue(githubMockContributors);
+
+		await github.getData();
+
+		expect(fs.readFileSync(outsideFile, "utf8")).toBe("ORIGINAL");
+		githubReleases.mockRestore();
+		githubContributors.mockRestore();
+	});
+
+	it("should not create a github cache through a cache-root symbolic link", async () => {
+		const outside = makeTempDir("github-cache-root-out");
+		const linkRoot = path.join(
+			makeTempDir("github-cache-root-parent"),
+			"cache",
+		);
+		fs.symlinkSync(outside, linkRoot);
+
+		const github = new Github(defaultOptions, {
+			cachePath: linkRoot,
+			ttl: 3600,
+		});
+		const githubReleases = vi
+			.spyOn(github, "getReleases")
+			.mockResolvedValue(githubMockReleases);
+		const githubContributors = vi
+			.spyOn(github, "getContributors")
+			.mockResolvedValue(githubMockContributors);
+
+		await github.getData();
+
+		expect(fs.readdirSync(outside)).toEqual([]);
+		githubReleases.mockRestore();
+		githubContributors.mockRestore();
+	});
+
+	it("should not create a github cache directory through a symbolic link", async () => {
+		const outside = makeTempDir("github-cache-dir-out");
+		fs.symlinkSync(outside, path.join(testCachePath, "github"));
+
+		const github = new Github(defaultOptions, cacheConfig);
+		const githubReleases = vi
+			.spyOn(github, "getReleases")
+			.mockResolvedValue(githubMockReleases);
+		const githubContributors = vi
+			.spyOn(github, "getContributors")
+			.mockResolvedValue(githubMockContributors);
+
+		await github.getData();
+
+		expect(fs.readdirSync(outside)).toEqual([]);
+		githubReleases.mockRestore();
+		githubContributors.mockRestore();
+	});
+
 	it("should save data to cache after fetching", async () => {
 		const github = new Github(defaultOptions, cacheConfig);
 		const githubReleases = vi

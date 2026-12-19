@@ -1580,6 +1580,9 @@ describe("DoculaBuilder", () => {
 
 				const result = loadCachedChangelog(sitePath);
 				expect(result.size).toBe(0);
+
+				fs.unlinkSync(`${dir}/changelog.json`);
+				expect(loadCachedChangelog(sitePath).size).toBe(0);
 			} finally {
 				fs.rmSync(sitePath, { recursive: true, force: true });
 			}
@@ -1749,7 +1752,7 @@ describe("DoculaBuilder", () => {
 			options.quiet = true;
 			options.docsPath = "../../escaped-docs";
 			expect(() => builder.validateOptions(options)).toThrow(
-				"docsPath must stay inside the output directory",
+				"docsPath must not contain a . or .. path segment",
 			);
 		});
 	});

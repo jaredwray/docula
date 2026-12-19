@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { assertInsideOutput } from "./builder-utils.js";
 import type { DoculaConsole } from "./console.js";
 import type { DoculaData } from "./types.js";
 
@@ -223,9 +224,10 @@ export async function buildSearchIndex(
 
 	console.step("Building search index...");
 
-	await fs.promises.mkdir(data.output, { recursive: true });
 	const records = generateSearchRecords(data);
 	const outputPath = `${data.output}/${SEARCH_INDEX_FILENAME}`;
+	assertInsideOutput(data.output, outputPath);
+	await fs.promises.mkdir(data.output, { recursive: true });
 	await fs.promises.writeFile(outputPath, JSON.stringify({ records }), "utf8");
 
 	console.fileBuilt(SEARCH_INDEX_FILENAME);

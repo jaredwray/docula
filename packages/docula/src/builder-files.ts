@@ -11,6 +11,8 @@ import {
 	isConfinedDirectory,
 	isConfinedRegularFile,
 	isPathWithinBasePath,
+	isSafeCacheDirectory,
+	removeSymbolicLink,
 } from "./builder-utils.js";
 import type { DoculaConsole } from "./console.js";
 import type { DoculaOptions } from "./options.js";
@@ -61,6 +63,7 @@ export function copyPublicFolder(
 	}
 
 	if (!isConfinedDirectory(publicPath, sitePath)) {
+		console.warn(`Skip the symbolic link at ${publicPath}`);
 		return;
 	}
 
@@ -114,6 +117,7 @@ export function copyPublicDirectory(
 		}
 
 		if (stat.isDirectory()) {
+			assertInsideOutput(output, targetPath);
 			fs.mkdirSync(targetPath, { recursive: true });
 			copyPublicDirectory(
 				console,
@@ -135,6 +139,7 @@ export function copyPublicDirectory(
 				continue;
 			}
 
+			assertInsideOutput(output, targetPath);
 			fs.mkdirSync(target, { recursive: true });
 			fs.copyFileSync(sourcePath, targetPath);
 			console.fileCopied(relativePath);
@@ -238,6 +243,7 @@ export function copyDirectoryWithHashing(
 	prefix: string,
 	previousAssets: Record<string, string>,
 	currentAssets: Record<string, string>,
+	output: string,
 ): void {
 	/* v8 ignore next 3 -- @preserve */
 	if (!fs.existsSync(source)) {
@@ -263,6 +269,7 @@ export function copyDirectoryWithHashing(
 		}
 
 		if (stat.isDirectory()) {
+			assertInsideOutput(output, targetPath);
 			copyDirectoryWithHashing(
 				hash,
 				sourcePath,
@@ -270,6 +277,7 @@ export function copyDirectoryWithHashing(
 				assetKey,
 				previousAssets,
 				currentAssets,
+				output,
 			);
 		} else {
 			const fileHash = hashFile(hash, sourcePath);
@@ -278,6 +286,7 @@ export function copyDirectoryWithHashing(
 				continue;
 			}
 
+			assertInsideOutput(output, targetPath);
 			fs.mkdirSync(target, { recursive: true });
 			fs.copyFileSync(sourcePath, targetPath);
 		}
@@ -362,15 +371,21 @@ export function mergeTemplateOverrides(
 	}
 
 	if (!isConfinedDirectory(overrideDir, sitePath)) {
+		console.warn(`Skip the symbolic link at ${overrideDir}`);
 		return resolvedTemplatePath;
 	}
 
 	const cacheRoot = path.join(sitePath, ".cache");
-	if (fs.existsSync(cacheRoot) && !isConfinedDirectory(cacheRoot, sitePath)) {
+	if (!isSafeCacheDirectory(sitePath, cacheRoot)) {
 		return resolvedTemplatePath;
 	}
 
-	if (fs.existsSync(cacheDir) && !isConfinedDirectory(cacheDir, sitePath)) {
+	const cacheTemplatesDir = path.join(sitePath, ".cache", "templates");
+	if (!isSafeCacheDirectory(sitePath, cacheTemplatesDir)) {
+		return resolvedTemplatePath;
+	}
+
+	if (!isSafeCacheDirectory(sitePath, cacheDir)) {
 		return resolvedTemplatePath;
 	}
 
@@ -403,6 +418,7 @@ export function mergeTemplateOverrides(
 				console.info(`Template override added: ${file}`);
 				const targetFilePath = path.join(cacheDir, file);
 				fs.mkdirSync(path.dirname(targetFilePath), { recursive: true });
+				removeSymbolicLink(targetFilePath);
 				fs.copyFileSync(path.join(overrideDir, file), targetFilePath);
 			}
 
@@ -410,6 +426,7 @@ export function mergeTemplateOverrides(
 				console.info(`Template override changed: ${file}`);
 				const targetFilePath = path.join(cacheDir, file);
 				fs.mkdirSync(path.dirname(targetFilePath), { recursive: true });
+				removeSymbolicLink(targetFilePath);
 				fs.copyFileSync(path.join(overrideDir, file), targetFilePath);
 			}
 
@@ -420,6 +437,7 @@ export function mergeTemplateOverrides(
 				const originalPath = path.join(resolvedTemplatePath, file);
 				/* v8 ignore next 4 -- @preserve */
 				if (fs.existsSync(originalPath)) {
+					removeSymbolicLink(cachedPath);
 					fs.copyFileSync(originalPath, cachedPath);
 				} else if (fs.existsSync(cachedPath)) {
 					fs.unlinkSync(cachedPath);
@@ -428,6 +446,7 @@ export function mergeTemplateOverrides(
 
 			// Update manifest with current hashes
 			const manifestPath = path.join(cacheDir, ".manifest.json");
+			removeSymbolicLink(manifestPath);
 			fs.writeFileSync(manifestPath, JSON.stringify(diff.currentHashes));
 
 			return cacheDir;
@@ -466,6 +485,7 @@ export function mergeTemplateOverrides(
 	}
 
 	const manifestPath = path.join(cacheDir, ".manifest.json");
+	removeSymbolicLink(manifestPath);
 	fs.writeFileSync(manifestPath, JSON.stringify(currentHashes));
 
 	return cacheDir;

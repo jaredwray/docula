@@ -618,13 +618,13 @@ describe("DoculaOptions", () => {
 		it("should reject parent segments in docsPath, apiPath, and changelogPath", () => {
 			expect(() =>
 				options.parseOptions({ docsPath: "../../escaped-docs" }),
-			).toThrow("docsPath must stay inside the output directory");
+			).toThrow("docsPath must not contain a . or .. path segment");
 			expect(() =>
 				options.parseOptions({ apiPath: "../../escaped-api" }),
-			).toThrow("apiPath must stay inside the output directory");
+			).toThrow("apiPath must not contain a . or .. path segment");
 			expect(() =>
 				options.parseOptions({ changelogPath: "../../escaped-changelog" }),
-			).toThrow("changelogPath must stay inside the output directory");
+			).toThrow("changelogPath must not contain a . or .. path segment");
 		});
 
 		it("should parse apiPath", () => {

@@ -480,6 +480,7 @@ export async function buildChangelogEntryPages(
 		);
 
 		const entryFilePath = `${entryOutputPath}/index.html`;
+		assertInsideOutput(data.output, entryFilePath);
 		return fs.promises.writeFile(entryFilePath, entryContent, "utf8");
 	});
 
@@ -561,10 +562,8 @@ export async function writeChangelogFeedJson(
 		items,
 	};
 
+	const feedPath = `${data.output}/${filename}`;
+	assertInsideOutput(data.output, feedPath);
 	await fs.promises.mkdir(data.output, { recursive: true });
-	await fs.promises.writeFile(
-		`${data.output}/${filename}`,
-		JSON.stringify(feed, null, 2),
-		"utf8",
-	);
+	await fs.promises.writeFile(feedPath, JSON.stringify(feed, null, 2), "utf8");
 }

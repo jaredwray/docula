@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import { Writr, type WritrOptions } from "writr";
 import {
+	assertInsideOutput,
 	buildAbsoluteSiteUrl,
 	escapeXml,
 	isConfinedRegularFile,
@@ -240,6 +241,7 @@ export async function buildSiteMapPage(
 
 	xml += "</urlset>";
 
+	assertInsideOutput(data.output, sitemapPath);
 	await fs.promises.mkdir(data.output, { recursive: true });
 
 	await fs.promises.writeFile(sitemapPath, xml, "utf8");
@@ -285,6 +287,7 @@ export async function buildFeedPage(data: DoculaData): Promise<void> {
 	xml += "</channel>";
 	xml += "</rss>";
 
+	assertInsideOutput(data.output, feedPath);
 	await fs.promises.mkdir(data.output, { recursive: true });
 	await fs.promises.writeFile(feedPath, xml, "utf8");
 }
@@ -294,6 +297,7 @@ export async function buildRobotsPage(options: DoculaOptions): Promise<void> {
 	const { output } = options;
 	const robotsPath = `${output}/robots.txt`;
 
+	assertInsideOutput(output, robotsPath);
 	await fs.promises.mkdir(output, { recursive: true });
 
 	const siteRobotsPath = `${sitePath}/robots.txt`;

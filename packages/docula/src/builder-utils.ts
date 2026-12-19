@@ -42,7 +42,9 @@ export function isPathWithinBasePath(
 
 	return (
 		relativePath === "" ||
-		(!relativePath.startsWith("..") && !path.isAbsolute(relativePath))
+		(relativePath !== ".." &&
+			!relativePath.startsWith(`..${path.sep}`) &&
+			!path.isAbsolute(relativePath))
 	);
 }
 
@@ -108,14 +110,75 @@ export function isConfinedDirectory(
  * Resolve candidate against the output root and throw when the result
  * leaves that root.
  */
+function isSymbolicLink(filePath: string): boolean {
+	try {
+		return fs.lstatSync(filePath).isSymbolicLink();
+	} catch {
+		return false;
+	}
+}
+
+function rejectOutputSymlinks(output: string, candidate: string): void {
+	if (isSymbolicLink(output)) {
+		throw new Error(`Output path leaves the output directory: ${candidate}`);
+	}
+
+	const relativePath = path.relative(output, candidate);
+	if (relativePath === "") {
+		return;
+	}
+
+	let current = output;
+	for (const segment of relativePath.split(path.sep)) {
+		current = path.join(current, segment);
+		if (isSymbolicLink(current)) {
+			throw new Error(`Output path leaves the output directory: ${candidate}`);
+		}
+
+		try {
+			fs.lstatSync(current);
+		} catch {
+			break;
+		}
+	}
+}
+
 export function assertInsideOutput(output: string, candidate: string): string {
 	const resolvedOutput = path.resolve(output);
 	const resolvedCandidate = path.resolve(candidate);
 	if (!isPathWithinBasePath(resolvedCandidate, resolvedOutput)) {
-		throw new Error("Output path leaves the output directory");
+		throw new Error(`Output path leaves the output directory: ${candidate}`);
 	}
 
+	rejectOutputSymlinks(resolvedOutput, resolvedCandidate);
 	return resolvedCandidate;
+}
+
+/**
+ * Return true when a cache directory is missing or is a real directory
+ * inside the site root.
+ */
+export function removeSymbolicLink(filePath: string): void {
+	try {
+		if (fs.lstatSync(filePath).isSymbolicLink()) {
+			fs.unlinkSync(filePath);
+		}
+	} catch {
+		// A missing path needs no removal.
+	}
+}
+
+export function isSafeCacheDirectory(
+	sitePath: string,
+	cachePath: string,
+): boolean {
+	try {
+		fs.lstatSync(cachePath);
+	} catch {
+		return true;
+	}
+
+	return isConfinedDirectory(cachePath, sitePath);
 }
 
 export function toPosixPath(filePath: string): string {

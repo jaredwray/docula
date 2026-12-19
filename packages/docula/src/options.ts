@@ -14,7 +14,7 @@ function trimSlashes(value: string): string {
 function normalizeOutputPath(name: string, value: string): string {
 	const trimmed = trimSlashes(value);
 	if (hasUnsafePathSegment(trimmed)) {
-		throw new Error(`${name} must stay inside the output directory`);
+		throw new Error(`${name} must not contain a . or .. path segment`);
 	}
 
 	return trimmed;

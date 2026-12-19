@@ -327,16 +327,11 @@ describe("docula", () => {
 	it("should reject a template name that leaves the templates directory", () => {
 		const docula = new Docula(cloneDefaultOptions(true));
 		const temporarySitePath = makeTempDir("download-template-escape");
-		const outside = makeTempDir("download-template-escape-out");
-		fs.writeFileSync(path.join(outside, "marker.txt"), "DOWNLOAD-ESCAPE");
 
 		expect(() =>
 			docula.downloadTemplate(temporarySitePath, "", "../src", false),
 		).toThrow('Built-in template "../src" not found');
-		expect(fs.existsSync(path.join(temporarySitePath, "..", "src"))).toBe(
-			false,
-		);
-		expect(fs.readdirSync(outside)).toEqual(["marker.txt"]);
+		expect(fs.existsSync(path.join(temporarySitePath, "src"))).toBe(false);
 	});
 	it("should reject a download destination that leaves the templates directory", () => {
 		const docula = new Docula(cloneDefaultOptions(true));

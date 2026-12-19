@@ -174,8 +174,33 @@ export class Github {
 		try {
 			const cacheFile = this.getCacheFilePath();
 			const cacheDir = path.dirname(cacheFile);
+			const cacheRoot = path.dirname(cacheDir);
+			try {
+				if (fs.lstatSync(cacheRoot).isSymbolicLink()) {
+					return;
+				}
+			} catch {
+				// A missing cache root is created below.
+			}
+
+			try {
+				if (fs.lstatSync(cacheDir).isSymbolicLink()) {
+					return;
+				}
+			} catch {
+				// A missing cache directory is created below.
+			}
+
 			if (!fs.existsSync(cacheDir)) {
 				fs.mkdirSync(cacheDir, { recursive: true });
+			}
+
+			try {
+				if (fs.lstatSync(cacheFile).isSymbolicLink()) {
+					fs.unlinkSync(cacheFile);
+				}
+			} catch {
+				// A missing cache file is created below.
 			}
 
 			fs.writeFileSync(cacheFile, JSON.stringify(data, null, 2));

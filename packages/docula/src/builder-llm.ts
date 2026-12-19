@@ -8,6 +8,7 @@ import {
 	resolveSpecUrl,
 } from "./builder-api.js";
 import {
+	assertInsideOutput,
 	buildAbsoluteSiteUrl,
 	normalizePathForUrl,
 	toPosixPath,
@@ -30,10 +31,11 @@ export async function buildLlmsFiles(
 		return;
 	}
 
-	await fs.promises.mkdir(data.output, { recursive: true });
-
 	const llmsOutputPath = `${data.output}/llms.txt`;
 	const llmsFullOutputPath = `${data.output}/llms-full.txt`;
+	assertInsideOutput(data.output, llmsOutputPath);
+	assertInsideOutput(data.output, llmsFullOutputPath);
+	await fs.promises.mkdir(data.output, { recursive: true });
 	const llmsOverrideContent = await getSafeSiteOverrideFileContent(
 		data.sitePath,
 		"llms.txt",

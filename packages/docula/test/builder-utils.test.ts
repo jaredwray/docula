@@ -12,7 +12,9 @@ import {
 	isConfinedRegularFile,
 	isPathWithinBasePath,
 	isRemoteUrl,
+	isSafeCacheDirectory,
 	normalizePathForUrl,
+	removeSymbolicLink,
 	summarizeMarkdown,
 	toPosixPath,
 } from "../src/builder-utils.js";
@@ -83,6 +85,10 @@ describe("builder-utils", () => {
 
 		it("returns false for a parent traversal", () => {
 			expect(isPathWithinBasePath(path.join(base, ".."), base)).toBe(false);
+		});
+
+		it("allows a nested name that starts with two dots", () => {
+			expect(isPathWithinBasePath(path.join(base, "...md"), base)).toBe(true);
 		});
 	});
 
@@ -175,6 +181,62 @@ describe("builder-utils", () => {
 			expect(() =>
 				assertInsideOutput(output, path.join(output, "..", "escaped.html")),
 			).toThrow("Output path leaves the output directory");
+		});
+
+		it("throws when the output directory is a symbolic link", () => {
+			const realOutput = makeTempDir("assert-output-real");
+			const linkOutput = path.join(makeTempDir("assert-output-link"), "dist");
+			fs.symlinkSync(realOutput, linkOutput);
+			expect(() =>
+				assertInsideOutput(linkOutput, path.join(linkOutput, "index.html")),
+			).toThrow("Output path leaves the output directory");
+		});
+
+		it("throws when an output path component is a symbolic link", () => {
+			const output = makeTempDir("assert-output-nested");
+			const outside = makeTempDir("assert-output-nested-out");
+			fs.symlinkSync(outside, path.join(output, "docs"));
+			expect(() =>
+				assertInsideOutput(output, path.join(output, "docs", "index.html")),
+			).toThrow("Output path leaves the output directory");
+		});
+	});
+
+	describe("isSafeCacheDirectory", () => {
+		it("allows a missing cache directory and a real cache directory", () => {
+			const sitePath = makeTempDir("safe-cache");
+			const cachePath = path.join(sitePath, ".cache");
+			expect(isSafeCacheDirectory(sitePath, cachePath)).toBe(true);
+			fs.mkdirSync(cachePath);
+			expect(isSafeCacheDirectory(sitePath, cachePath)).toBe(true);
+		});
+
+		it("rejects a cache directory that is a symbolic link", () => {
+			const sitePath = makeTempDir("safe-cache-link");
+			const outside = makeTempDir("safe-cache-out");
+			const cachePath = path.join(sitePath, ".cache");
+			fs.symlinkSync(outside, cachePath);
+			expect(isSafeCacheDirectory(sitePath, cachePath)).toBe(false);
+		});
+	});
+
+	describe("removeSymbolicLink", () => {
+		it("removes a symbolic link and leaves a regular file", () => {
+			const dir = makeTempDir("remove-link");
+			const target = path.join(dir, "target.txt");
+			const link = path.join(dir, "link.txt");
+			const file = path.join(dir, "file.txt");
+			fs.writeFileSync(target, "target");
+			fs.writeFileSync(file, "file");
+			fs.symlinkSync(target, link);
+
+			removeSymbolicLink(link);
+			removeSymbolicLink(file);
+			removeSymbolicLink(path.join(dir, "missing.txt"));
+
+			expect(fs.existsSync(link)).toBe(false);
+			expect(fs.readFileSync(file, "utf8")).toBe("file");
+			expect(fs.readFileSync(target, "utf8")).toBe("target");
 		});
 	});
 
