@@ -1250,8 +1250,6 @@ describe("DoculaBuilder", () => {
 
 				// Verify the new document exists in output
 				expect(fs.existsSync(`${output}/docs/new-doc/index.html`)).toBe(true);
-
-				expect(fs.existsSync(`${output}/docs/new-doc/index.html`)).toBe(true);
 			} finally {
 				fs.rmSync(sitePath, { recursive: true, force: true });
 			}

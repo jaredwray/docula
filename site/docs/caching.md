@@ -57,7 +57,7 @@ Set `ttl` to `0` to disable GitHub caching entirely and always fetch fresh data 
 
 ### Build manifest (differential builds)
 
-Docula tracks content hashes for all source files (documents, changelog entries, assets, config, and templates) in a build manifest. On subsequent builds, only changed content is re-processed:
+Docula tracks content hashes for all source files (documents, changelog entries, assets, config, and templates) in a build manifest. On a later build, Docula uses the manifest to skip work when nothing changed:
 
 - **Documents and changelog entries** — The build parses each source file on every rebuild. The build manifest still records content hashes for change detection.
 - **Assets** — Unchanged assets (favicon, logo, CSS, JS, public folder files) are not re-copied to the output directory.

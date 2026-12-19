@@ -68,6 +68,46 @@ function outputContains(output: string, marker: string): boolean {
 	);
 }
 
+function touchHashedSource(sitePath: string, file: string): void {
+	const sourceByOutput: Record<string, string> = {
+		"favicon.ico": "favicon.ico",
+		"logo.svg": "logo.svg",
+		"logo.png": "logo.png",
+		"logo_horizontal.png": "logo_horizontal.png",
+		[path.join("css", "variables.css")]: "variables.css",
+	};
+	const source = sourceByOutput[file];
+	if (!source) {
+		return;
+	}
+
+	const sourcePath = path.join(sitePath, source);
+	fs.appendFileSync(sourcePath, "\n");
+}
+
+async function expectLinkedOutputRefused(
+	builder: DoculaBuilder,
+	_sitePath: string,
+	output: string,
+	file: string,
+	touchSource: () => void,
+): Promise<void> {
+	const outside = makeTempDir(`output-file-table-${file.replaceAll("/", "-")}`);
+	const outsideFile = path.join(outside, "target");
+	const target = path.join(output, file);
+	if (fs.existsSync(target)) {
+		fs.unlinkSync(target);
+	}
+	fs.mkdirSync(path.dirname(target), { recursive: true });
+	fs.symlinkSync(outsideFile, target);
+	touchSource();
+	await expect(builder.build()).rejects.toThrow(
+		"Output path leaves the output directory",
+	);
+	expect(fs.existsSync(outsideFile)).toBe(false);
+	fs.unlinkSync(target);
+}
+
 describe("security path confinement", () => {
 	afterEach(() => {
 		cleanupAfterEach();
@@ -539,6 +579,7 @@ describe("security path confinement", () => {
 
 		expect(
 			hashAssetAndCheckSkip(
+				testHash,
 				linkPath,
 				path.join(sitePath, "out.ico"),
 				"favicon.ico",
@@ -552,6 +593,7 @@ describe("security path confinement", () => {
 		fs.mkdirSync(dirPath);
 		expect(
 			hashAssetAndCheckSkip(
+				testHash,
 				dirPath,
 				path.join(sitePath, "out.svg"),
 				"logo.svg",
@@ -658,10 +700,22 @@ describe("security path confinement", () => {
 		const outside = makeTempDir("cache-link-out");
 		const output = makeTempDir("cache-link-output");
 		fs.writeFileSync(path.join(sitePath, "README.md"), "# Site\n");
+		fs.symlinkSync(outside, path.join(sitePath, ".cache"));
+
+		const builder = new DoculaBuilder(makeOptions(sitePath, output));
+		await builder.build();
+		expect(fs.readdirSync(outside)).toEqual([]);
+		expect(loadBuildManifest(sitePath)).toBeUndefined();
+	});
+
+	it("does not load a build manifest through a cache symbolic link", async () => {
+		const sitePath = makeTempDir("cache-link-load-site");
+		const outside = makeTempDir("cache-link-load-out");
+		const output = makeTempDir("cache-link-load-output");
+		fs.writeFileSync(path.join(sitePath, "README.md"), "# Site\n");
 		fs.mkdirSync(path.join(outside, "build"), { recursive: true });
-		const plantedManifest = path.join(outside, "build", "manifest.json");
 		fs.writeFileSync(
-			plantedManifest,
+			path.join(outside, "build", "manifest.json"),
 			JSON.stringify({
 				version: 1,
 				configHash: "planted",
@@ -676,7 +730,39 @@ describe("security path confinement", () => {
 		expect(loadBuildManifest(sitePath)).toBeUndefined();
 		const builder = new DoculaBuilder(makeOptions(sitePath, output));
 		await builder.build();
-		expect(fs.readFileSync(plantedManifest, "utf8")).toContain("planted");
+		expect(loadBuildManifest(sitePath)).toBeUndefined();
+	});
+
+	it("does not load a build manifest through a manifest file symbolic link", async () => {
+		const sitePath = makeTempDir("cache-file-load-site");
+		const outside = makeTempDir("cache-file-load-out");
+		const output = makeTempDir("cache-file-load-output");
+		fs.writeFileSync(path.join(sitePath, "README.md"), "# Site\n");
+
+		const builder = new DoculaBuilder(makeOptions(sitePath, output));
+		await builder.build();
+
+		const manifestPath = path.join(
+			sitePath,
+			".cache",
+			"build",
+			"manifest.json",
+		);
+		const plantedManifest = path.join(outside, "manifest.json");
+		fs.writeFileSync(
+			plantedManifest,
+			JSON.stringify({
+				version: 1,
+				configHash: "planted",
+				templateHash: "planted",
+				docs: {},
+				changelog: {},
+				assets: {},
+			}),
+		);
+		fs.unlinkSync(manifestPath);
+		fs.symlinkSync(plantedManifest, manifestPath);
+
 		expect(loadBuildManifest(sitePath)).toBeUndefined();
 	});
 
@@ -704,7 +790,6 @@ describe("security path confinement", () => {
 		const builder = new DoculaBuilder(makeOptions(sitePath, output));
 		await builder.build();
 		expect(fs.readFileSync(plantedManifest, "utf8")).toContain("planted");
-		expect(fs.existsSync(path.join(outside, "documents.json"))).toBe(false);
 		expect(loadBuildManifest(sitePath)).toBeUndefined();
 	});
 
@@ -935,6 +1020,134 @@ describe("security path confinement", () => {
 		).toBe(true);
 	});
 
+	it("warns once for each skipped site symbolic link", async () => {
+		const sitePath = makeTempDir("warn-named-link-site");
+		const outside = makeTempDir("warn-named-link-out");
+		const output = makeTempDir("warn-named-link-output");
+		fs.writeFileSync(path.join(outside, "secret.txt"), "secret");
+		fs.mkdirSync(path.join(sitePath, "docs", "guide"), { recursive: true });
+		fs.mkdirSync(path.join(sitePath, "changelog"), { recursive: true });
+		fs.writeFileSync(path.join(sitePath, "docs", "keep.md"), "# Keep\n");
+		fs.writeFileSync(
+			path.join(sitePath, "changelog", "2026-01-01-keep.md"),
+			"---\ntitle: Keep\ndate: 2026-01-01\n---\nSafe.\n",
+		);
+
+		const named = [
+			"README.md",
+			"announcement.md",
+			"favicon.ico",
+			"logo.svg",
+			"logo.png",
+			"logo_horizontal.png",
+			"variables.css",
+			"robots.txt",
+			"llms.txt",
+			"llms-full.txt",
+		];
+		for (const name of named) {
+			fs.symlinkSync(
+				path.join(outside, "secret.txt"),
+				path.join(sitePath, name),
+			);
+		}
+		fs.symlinkSync(
+			path.join(outside, "secret.txt"),
+			path.join(sitePath, "docs", "guide", "nested.md"),
+		);
+		fs.symlinkSync(
+			path.join(outside, "secret.txt"),
+			path.join(sitePath, "changelog", "2026-01-02-leak.md"),
+		);
+		fs.mkdirSync(path.join(sitePath, "api"), { recursive: true });
+		fs.symlinkSync(
+			path.join(outside, "secret.txt"),
+			path.join(sitePath, "api", "swagger.json"),
+		);
+		fs.symlinkSync(outside, path.join(sitePath, "public"));
+		fs.mkdirSync(path.join(sitePath, "templates"), { recursive: true });
+		fs.symlinkSync(outside, path.join(sitePath, "templates", "modern"));
+		fs.symlinkSync(outside, path.join(sitePath, ".cache"));
+		fs.symlinkSync(
+			path.join(outside, "secret.txt"),
+			path.join(sitePath, ".gitignore"),
+		);
+
+		const options = makeOptions(sitePath, output);
+		options.quiet = false;
+		options.autoReadme = false;
+		options.templatePath = "";
+		const builder = new DoculaBuilder(options);
+		const messages: string[] = [];
+		const consoleWarn = console.warn;
+		console.warn = (message) => {
+			messages.push(String(message));
+		};
+		try {
+			await builder.build();
+		} finally {
+			console.warn = consoleWarn;
+		}
+
+		const expected = [
+			"README.md",
+			"announcement.md",
+			"favicon.ico",
+			"logo.svg",
+			"logo.png",
+			"logo_horizontal.png",
+			"variables.css",
+			"robots.txt",
+			"llms.txt",
+			"llms-full.txt",
+			path.join("docs", "guide", "nested.md"),
+			path.join("changelog", "2026-01-02-leak.md"),
+			path.join("api", "swagger.json"),
+			"public",
+			path.join("templates", "modern"),
+			".cache",
+			".gitignore",
+		];
+		for (const name of expected) {
+			const warning = `Skip the symbolic link at ${path.join(sitePath, name)}`;
+			expect(
+				messages.filter((message) => message.includes(warning)),
+			).toHaveLength(1);
+		}
+	});
+
+	it("warns once for a docs, changelog, or templates root symbolic link", async () => {
+		const sitePath = makeTempDir("warn-root-link-site");
+		const outside = makeTempDir("warn-root-link-out");
+		const output = makeTempDir("warn-root-link-output");
+		fs.writeFileSync(path.join(sitePath, "README.md"), "# Site\n");
+		fs.writeFileSync(path.join(outside, "leak.md"), "# Leak\n");
+		fs.symlinkSync(outside, path.join(sitePath, "docs"));
+		fs.symlinkSync(outside, path.join(sitePath, "changelog"));
+		fs.symlinkSync(outside, path.join(sitePath, "templates"));
+
+		const options = makeOptions(sitePath, output);
+		options.quiet = false;
+		const builder = new DoculaBuilder(options);
+		const messages: string[] = [];
+		const consoleWarn = console.warn;
+		console.warn = (message) => {
+			messages.push(String(message));
+		};
+		try {
+			await builder.build();
+		} finally {
+			console.warn = consoleWarn;
+		}
+
+		for (const name of ["docs", "changelog", "templates"]) {
+			const warning = `Skip the symbolic link at ${path.join(sitePath, name)}`;
+			expect(
+				messages.filter((message) => message.includes(warning)),
+			).toHaveLength(1);
+		}
+	});
+
 	it("refuses an output path whose parent inside the site is a symbolic link", async () => {
 		const sitePath = makeTempDir("output-parent-site");
 		const outside = makeTempDir("output-parent-out");
@@ -1027,31 +1240,159 @@ describe("security path confinement", () => {
 			"sitemap.xml",
 			"robots.txt",
 			"feed.xml",
+			"favicon.ico",
+			"logo.svg",
+			"logo.png",
+			"logo_horizontal.png",
+			path.join("css", "variables.css"),
+			path.join("css", "base.css"),
 			path.join("docs", "front-matter", "index.html"),
+			path.join("docs", "front-matter", "images", "diagram.png"),
+			"llms.txt",
+			"llms-full.txt",
+			"search-index.json",
 		];
 
 		for (const file of files) {
-			const outside = makeTempDir(
-				`output-file-table-${file.replaceAll("/", "-")}`,
-			);
-			const outsideFile = path.join(outside, "target");
-			fs.writeFileSync(outsideFile, "ORIGINAL");
-			const target = path.join(output, file);
-			if (fs.existsSync(target)) {
-				fs.unlinkSync(target);
-			}
-			fs.mkdirSync(path.dirname(target), { recursive: true });
-			fs.symlinkSync(outsideFile, target);
-			fs.writeFileSync(
-				path.join(sitePath, "README.md"),
-				`# Site\nChanged ${file}.\n`,
-			);
-			await expect(builder.build()).rejects.toThrow(
-				"Output path leaves the output directory",
-			);
-			expect(fs.readFileSync(outsideFile, "utf8")).toBe("ORIGINAL");
-			fs.unlinkSync(target);
+			await expectLinkedOutputRefused(builder, sitePath, output, file, () => {
+				fs.writeFileSync(
+					path.join(sitePath, "README.md"),
+					`# Site\nChanged ${file}.\n`,
+				);
+				touchHashedSource(sitePath, file);
+			});
 		}
+	});
+
+	it("refuses to write through a symbolic link at each public output file", async () => {
+		const sitePath = cloneFixture(
+			"test/fixtures/single-page-site",
+			"output-public-table-site",
+		);
+		const output = makeTempDir("output-public-table-output");
+		const builder = new DoculaBuilder(makeOptions(sitePath, output));
+		await builder.build();
+
+		await expectLinkedOutputRefused(
+			builder,
+			sitePath,
+			output,
+			path.join("images", "test.png"),
+			() => {
+				fs.writeFileSync(
+					path.join(sitePath, "public", "images", "test.png"),
+					"changed-public",
+				);
+			},
+		);
+	});
+
+	it("refuses to write through a symbolic link at each changelog output file", async () => {
+		const sitePath = cloneFixture(
+			"test/fixtures/changelog-site",
+			"output-changelog-table-site",
+		);
+		fs.writeFileSync(
+			path.join(sitePath, "changelog", "note.txt"),
+			"changelog asset",
+		);
+		const output = makeTempDir("output-changelog-table-output");
+		const builder = new DoculaBuilder(makeOptions(sitePath, output));
+		await builder.build();
+
+		const files = [
+			path.join("changelog", "index.html"),
+			path.join("changelog", "2025-01-15-new-feature", "index.html"),
+			"changelog.json",
+			"changelog-latest.json",
+			path.join("changelog", "note.txt"),
+		];
+		for (const file of files) {
+			await expectLinkedOutputRefused(builder, sitePath, output, file, () => {
+				fs.writeFileSync(
+					path.join(sitePath, "README.md"),
+					`# Site\nChanged ${file}.\n`,
+				);
+			});
+		}
+	});
+
+	it("refuses to write through a symbolic link at each API output file", async () => {
+		const sitePath = cloneFixture(
+			"test/fixtures/api-only-site",
+			"output-api-table-site",
+		);
+		const output = makeTempDir("output-api-table-output");
+		const options = makeOptions(sitePath, output);
+		options.autoReadme = false;
+		options.templatePath = "";
+		const builder = new DoculaBuilder(options);
+		await builder.build();
+
+		const files = [
+			"index.html",
+			path.join("api", "index.html"),
+			path.join("api", "swagger.json"),
+		];
+		for (const file of files) {
+			await expectLinkedOutputRefused(builder, sitePath, output, file, () => {
+				fs.writeFileSync(
+					path.join(sitePath, "api", "swagger.json"),
+					`{"openapi":"3.0.0","info":{"title":"${file}","version":"1.0.0"}}`,
+				);
+			});
+		}
+	});
+
+	it("refuses to write through a symbolic link at a docs-only home page", async () => {
+		const sitePath = cloneFixture(
+			"test/fixtures/multi-page-site",
+			"output-docs-home-site",
+		);
+		fs.unlinkSync(path.join(sitePath, "README.md"));
+		const output = makeTempDir("output-docs-home-output");
+		const options = makeOptions(sitePath, output);
+		options.autoReadme = false;
+		const builder = new DoculaBuilder(options);
+		await builder.build();
+
+		await expectLinkedOutputRefused(
+			builder,
+			sitePath,
+			output,
+			"index.html",
+			() => {
+				fs.writeFileSync(
+					path.join(sitePath, "docs", "front-matter.md"),
+					"---\ntitle: Front Matter\n---\n# Front Matter\nChanged.\n",
+				);
+			},
+		);
+	});
+
+	it("refuses to write through a symbolic link at a template JavaScript file", async () => {
+		const sitePath = cloneFixture(
+			"test/fixtures/multi-page-site",
+			"output-js-table-site",
+		);
+		const output = makeTempDir("output-js-table-output");
+		const options = makeOptions(sitePath, output);
+		options.templatePath = "";
+		const builder = new DoculaBuilder(options);
+		await builder.build();
+
+		await expectLinkedOutputRefused(
+			builder,
+			sitePath,
+			output,
+			path.join("js", "search.js"),
+			() => {
+				fs.writeFileSync(
+					path.join(sitePath, "README.md"),
+					"# Site\nChanged js.\n",
+				);
+			},
+		);
 	});
 });
 

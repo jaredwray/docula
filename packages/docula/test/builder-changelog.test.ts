@@ -179,7 +179,7 @@ describe("DoculaBuilder - Changelog", () => {
 			const matched = entries.find((e) => e.slug === "2025-01-15-new-feature");
 			expect(matched?.title).toBe("New Feature Released");
 			expect(matched?.slug).toBe("2025-01-15-new-feature");
-			expect(matched?.generatedHtml).not.toBe("<p>cached content</p>");
+			expect(matched?.generatedHtml).toContain("amazing things");
 		});
 
 		it("should parse a changelog entry correctly", () => {

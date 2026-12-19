@@ -100,7 +100,7 @@ describe("builder-utils", () => {
 			expect(hasUnsafePathSegment("guides/v1")).toBe(false);
 		});
 
-		it("rejects dot and parent segments", () => {
+		it("rejects a parent segment and allows a current-directory segment", () => {
 			expect(hasUnsafePathSegment(".")).toBe(false);
 			expect(hasUnsafePathSegment("..")).toBe(true);
 			expect(hasUnsafePathSegment("docs/../escaped")).toBe(true);

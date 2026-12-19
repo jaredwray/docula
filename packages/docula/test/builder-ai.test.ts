@@ -351,7 +351,27 @@ describe("builder-ai", () => {
 			fs.symlinkSync(outside, path.join(tempDir, ".cache"));
 			saveAIMetadataCache(tempDir, { hash1: { title: "Title" } });
 			expect(fs.readdirSync(outside)).toEqual([]);
+			fs.rmSync(outside, { recursive: true, force: true });
+		});
+
+		it("should not load AI cache data through a cache symbolic link", () => {
+			const outside = makeTempDir("ai-cache-load-root-out");
+			fs.mkdirSync(path.join(outside, "ai"), { recursive: true });
+			fs.writeFileSync(
+				path.join(outside, "ai", "metadata.json"),
+				JSON.stringify({ leaked: { title: "Leaked" } }),
+			);
+			fs.symlinkSync(outside, path.join(tempDir, ".cache"));
 			expect(loadAIMetadataCache(tempDir)).toEqual({});
+			fs.rmSync(outside, { recursive: true, force: true });
+		});
+
+		it("should not write AI cache files through an ai-directory symbolic link", () => {
+			const outside = makeTempDir("ai-cache-dir-out");
+			fs.mkdirSync(path.join(tempDir, ".cache"), { recursive: true });
+			fs.symlinkSync(outside, path.join(tempDir, ".cache", "ai"));
+			saveAIMetadataCache(tempDir, { hash1: { title: "Title" } });
+			expect(fs.readdirSync(outside)).toEqual([]);
 			fs.rmSync(outside, { recursive: true, force: true });
 		});
 
