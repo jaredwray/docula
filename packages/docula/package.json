@@ -77,7 +77,7 @@
     "writr": "^6.1.5"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.10",
+    "@biomejs/biome": "^2.6.11",
     "@playwright/test": "^1.66.0",
     "@types/node": "^26.5.1",
     "@types/update-notifier": "^6.0.8",
