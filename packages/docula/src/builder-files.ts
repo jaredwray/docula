@@ -12,7 +12,6 @@ import {
 	isConfinedRegularFile,
 	isPathWithinBasePath,
 	isSafeCacheDirectory,
-	removeSymbolicLink,
 } from "./builder-utils.js";
 import type { DoculaConsole } from "./console.js";
 import type { DoculaOptions } from "./options.js";
@@ -63,7 +62,13 @@ export function copyPublicFolder(
 	}
 
 	if (!isConfinedDirectory(publicPath, sitePath)) {
-		console.warn(`Skip the symbolic link at ${publicPath}`);
+		try {
+			if (fs.lstatSync(publicPath).isSymbolicLink()) {
+				console.warn(`Skip the symbolic link at ${publicPath}`);
+			}
+		} catch {
+			// A missing public path needs no warning.
+		}
 		return;
 	}
 
@@ -340,7 +345,6 @@ export function copyContentAssets(
 export function mergeTemplateOverrides(
 	options: DoculaOptions,
 	console: DoculaConsole,
-	hash: Hashery,
 	resolvedTemplatePath: string,
 	sitePath: string,
 	templateName: string,
@@ -391,69 +395,6 @@ export function mergeTemplateOverrides(
 
 	const overrideFiles = listFilesRecursive(overrideDir);
 
-	// Check if we can reuse or incrementally update the existing cache
-	if (fs.existsSync(cacheDir)) {
-		const diff = getChangedOverrides(
-			hash,
-			overrideDir,
-			cacheDir,
-			overrideFiles,
-		);
-
-		if (diff) {
-			const hasChanges =
-				diff.added.length > 0 ||
-				diff.changed.length > 0 ||
-				diff.removed.length > 0;
-
-			if (!hasChanges) {
-				console.step("Using cached template overrides...");
-				return cacheDir;
-			}
-
-			// Apply incremental updates
-			console.step("Updating template overrides...");
-
-			for (const file of diff.added) {
-				console.info(`Template override added: ${file}`);
-				const targetFilePath = path.join(cacheDir, file);
-				fs.mkdirSync(path.dirname(targetFilePath), { recursive: true });
-				removeSymbolicLink(targetFilePath);
-				fs.copyFileSync(path.join(overrideDir, file), targetFilePath);
-			}
-
-			for (const file of diff.changed) {
-				console.info(`Template override changed: ${file}`);
-				const targetFilePath = path.join(cacheDir, file);
-				fs.mkdirSync(path.dirname(targetFilePath), { recursive: true });
-				removeSymbolicLink(targetFilePath);
-				fs.copyFileSync(path.join(overrideDir, file), targetFilePath);
-			}
-
-			for (const file of diff.removed) {
-				console.info(`Template override removed: ${file}`);
-				const cachedPath = path.join(cacheDir, file);
-				// Restore original template file if it exists
-				const originalPath = path.join(resolvedTemplatePath, file);
-				/* v8 ignore next 4 -- @preserve */
-				if (fs.existsSync(originalPath)) {
-					removeSymbolicLink(cachedPath);
-					fs.copyFileSync(originalPath, cachedPath);
-				} else if (fs.existsSync(cachedPath)) {
-					fs.unlinkSync(cachedPath);
-				}
-			}
-
-			// Update manifest with current hashes
-			const manifestPath = path.join(cacheDir, ".manifest.json");
-			removeSymbolicLink(manifestPath);
-			fs.writeFileSync(manifestPath, JSON.stringify(diff.currentHashes));
-
-			return cacheDir;
-		}
-	}
-
-	// Full rebuild: no cache or corrupt manifest
 	/* v8 ignore next 5 -- @preserve */
 	if (overrideFiles.length > 0) {
 		console.step("Applying template overrides...");
@@ -462,87 +403,15 @@ export function mergeTemplateOverrides(
 		}
 	}
 
-	// Ensure .cache is in .gitignore before first creation
 	ensureCacheInGitignore(options, console, sitePath);
 
-	// Create cache directory and merge templates
 	if (fs.existsSync(cacheDir)) {
 		fs.rmSync(cacheDir, { recursive: true, force: true });
 	}
 
 	fs.mkdirSync(cacheDir, { recursive: true });
-
-	// Copy built-in template first
 	copyDirectory(resolvedTemplatePath, cacheDir);
-
-	// Overlay user overrides on top
 	copyDirectory(overrideDir, cacheDir);
 
-	// Write manifest with content hashes
-	const currentHashes: Record<string, string> = {};
-	for (const file of overrideFiles) {
-		currentHashes[file] = hashFile(hash, path.join(overrideDir, file));
-	}
-
-	const manifestPath = path.join(cacheDir, ".manifest.json");
-	removeSymbolicLink(manifestPath);
-	fs.writeFileSync(manifestPath, JSON.stringify(currentHashes));
-
 	return cacheDir;
-}
-
-export function getChangedOverrides(
-	hash: Hashery,
-	overrideDir: string,
-	cacheDir: string,
-	overrideFiles: string[],
-):
-	| {
-			added: string[];
-			changed: string[];
-			removed: string[];
-			currentHashes: Record<string, string>;
-	  }
-	| undefined {
-	const manifestPath = path.join(cacheDir, ".manifest.json");
-	if (!fs.existsSync(manifestPath)) {
-		return undefined;
-	}
-
-	let previousHashes: Record<string, string>;
-	try {
-		previousHashes = JSON.parse(
-			fs.readFileSync(manifestPath, "utf8"),
-		) as Record<string, string>;
-	} catch {
-		return undefined;
-	}
-
-	// Compute current hashes
-	const currentHashes: Record<string, string> = {};
-	for (const file of overrideFiles) {
-		currentHashes[file] = hashFile(hash, path.join(overrideDir, file));
-	}
-
-	const added: string[] = [];
-	const changed: string[] = [];
-	const removed: string[] = [];
-
-	// Find added and changed files
-	for (const file of overrideFiles) {
-		if (!(file in previousHashes)) {
-			added.push(file);
-		} else if (currentHashes[file] !== previousHashes[file]) {
-			changed.push(file);
-		}
-	}
-
-	// Find removed files
-	for (const file of Object.keys(previousHashes)) {
-		if (!overrideFiles.includes(file)) {
-			removed.push(file);
-		}
-	}
-
-	return { added, changed, removed, currentHashes };
 }

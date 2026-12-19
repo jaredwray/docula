@@ -299,6 +299,22 @@ describe("builder-ai", () => {
 			expect(cache).toEqual({});
 		});
 
+		it("should not load AI cache data through a file symbolic link", () => {
+			const outside = makeTempDir("ai-cache-load-out");
+			const cacheDir = path.join(tempDir, ".cache", "ai");
+			fs.mkdirSync(cacheDir, { recursive: true });
+			fs.writeFileSync(
+				path.join(outside, "metadata.json"),
+				JSON.stringify({ leaked: { title: "Leaked" } }),
+			);
+			fs.symlinkSync(
+				path.join(outside, "metadata.json"),
+				path.join(cacheDir, "metadata.json"),
+			);
+			expect(loadAIMetadataCache(tempDir)).toEqual({});
+			fs.rmSync(outside, { recursive: true, force: true });
+		});
+
 		it("should load valid cache data", () => {
 			const cacheDir = path.join(tempDir, ".cache", "ai");
 			fs.mkdirSync(cacheDir, { recursive: true });
@@ -328,6 +344,27 @@ describe("builder-ai", () => {
 			expect(fs.existsSync(cachePath)).toBe(true);
 			const content = JSON.parse(fs.readFileSync(cachePath, "utf8"));
 			expect(content).toEqual(testData);
+		});
+
+		it("should not write AI cache files through a symbolic link", () => {
+			const outside = makeTempDir("ai-cache-out");
+			fs.symlinkSync(outside, path.join(tempDir, ".cache"));
+			saveAIMetadataCache(tempDir, { hash1: { title: "Title" } });
+			expect(fs.readdirSync(outside)).toEqual([]);
+			expect(loadAIMetadataCache(tempDir)).toEqual({});
+			fs.rmSync(outside, { recursive: true, force: true });
+		});
+
+		it("should not write an AI cache file through a file symbolic link", () => {
+			const outside = makeTempDir("ai-cache-file-out");
+			const outsideFile = path.join(outside, "metadata.json");
+			fs.writeFileSync(outsideFile, "ORIGINAL");
+			const cacheDir = path.join(tempDir, ".cache", "ai");
+			fs.mkdirSync(cacheDir, { recursive: true });
+			fs.symlinkSync(outsideFile, path.join(cacheDir, "metadata.json"));
+			saveAIMetadataCache(tempDir, { hash1: { title: "Title" } });
+			expect(fs.readFileSync(outsideFile, "utf8")).toBe("ORIGINAL");
+			fs.rmSync(outside, { recursive: true, force: true });
 		});
 
 		it("should round-trip with loadAIMetadataCache", () => {

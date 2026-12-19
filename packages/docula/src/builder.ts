@@ -27,12 +27,8 @@ import {
 	hashSourceFiles,
 	hashTemplateDirectory,
 	loadBuildManifest,
-	loadCachedChangelog,
-	loadCachedDocuments,
 	recordsEqual,
 	saveBuildManifest,
-	saveCachedChangelog,
-	saveCachedDocuments,
 } from "./builder-cache.js";
 import {
 	buildChangelogEntryPages as _buildChangelogEntryPages,
@@ -71,6 +67,7 @@ import {
 } from "./builder-seo.js";
 import {
 	assertInsideOutput,
+	assertSafeOutputRoot,
 	buildGtmEnvironmentParams,
 	buildUrlPath,
 	hasUnsafePathSegment,
@@ -160,13 +157,12 @@ export class DoculaBuilder {
 
 		// Validate the options
 		this.validateOptions(this.options);
-		assertInsideOutput(this.options.output, this.options.output);
+		assertSafeOutputRoot(this.options.sitePath, this.options.output);
 
 		// Resolve the template path from options and apply any local overrides
 		const resolvedTemplatePath = mergeTemplateOverrides(
 			this._options,
 			this._console,
-			this._hash,
 			resolveTemplatePath(this.options.templatePath, this.options.template),
 			this.options.sitePath,
 			this.options.template,
@@ -218,14 +214,6 @@ export class DoculaBuilder {
 				return;
 			}
 		}
-
-		// Load cached parsed objects if manifest is valid
-		const cachedDocs = validManifest
-			? loadCachedDocuments(this.options.sitePath)
-			: new Map<string, DoculaDocument>();
-		const cachedChangelog = validManifest
-			? loadCachedChangelog(this.options.sitePath)
-			: new Map<string, DoculaChangelogEntry>();
 
 		// Ensure sitePath exists before any operations that depend on it
 		await fs.promises.mkdir(this.options.sitePath, { recursive: true });
@@ -392,13 +380,9 @@ export class DoculaBuilder {
 		if (this.options.githubPath) {
 			doculaData.github = await this.getGithubData(this.options.githubPath);
 		}
-		// Get the documents and reparse each source file on a cache hit
 		doculaData.documents = this.getDocuments(
 			`${doculaData.sitePath}/docs`,
 			doculaData,
-			cachedDocs,
-			validManifest?.docs ?? {},
-			currentDocHashes,
 		);
 		// Get the sections
 		doculaData.sections = this.getSections(
@@ -411,12 +395,7 @@ export class DoculaBuilder {
 
 		// Get file-based changelog entries
 		const changelogPath = `${doculaData.sitePath}/changelog`;
-		const fileChangelogEntries = this.getChangelogEntries(
-			changelogPath,
-			cachedChangelog,
-			validManifest?.changelog ?? {},
-			currentChangelogHashes,
-		);
+		const fileChangelogEntries = this.getChangelogEntries(changelogPath);
 
 		// Check if a changelog template exists
 		const hasChangelogTemplate =
@@ -836,11 +815,6 @@ export class DoculaBuilder {
 		};
 		saveBuildManifest(this.options.sitePath, newManifest);
 
-		// Save cached parsed objects
-		/* v8 ignore next -- @preserve */
-		saveCachedDocuments(this.options.sitePath, doculaData.documents ?? []);
-		saveCachedChangelog(this.options.sitePath, fileChangelogEntries);
-
 		const endTime = Date.now();
 
 		const executionTime = endTime - startTime;
@@ -859,19 +833,54 @@ export class DoculaBuilder {
 			"logo_horizontal.png",
 			"variables.css",
 			"robots.txt",
+			"llms.txt",
+			"llms-full.txt",
 			"docs",
 			"changelog",
-			"public",
+			"templates",
+			".cache",
+			".gitignore",
+			path.join("api", "swagger.json"),
 		];
 
 		for (const name of namedPaths) {
-			const filePath = path.join(sitePath, name);
-			try {
-				if (fs.lstatSync(filePath).isSymbolicLink()) {
-					this._console.warn(`Skip the symbolic link at ${filePath}`);
-				}
-			} catch {
-				// A missing path needs no warning.
+			this.warnIfSymbolicLink(path.join(sitePath, name));
+		}
+
+		this.warnSymbolicLinksInTree(path.join(sitePath, "docs"));
+		this.warnSymbolicLinksInTree(path.join(sitePath, "changelog"));
+	}
+
+	private warnIfSymbolicLink(filePath: string): void {
+		try {
+			if (fs.lstatSync(filePath).isSymbolicLink()) {
+				this._console.warn(`Skip the symbolic link at ${filePath}`);
+			}
+		} catch {
+			// A missing path needs no warning.
+		}
+	}
+
+	private warnSymbolicLinksInTree(dirPath: string): void {
+		let entries: fs.Dirent[];
+		try {
+			if (fs.lstatSync(dirPath).isSymbolicLink()) {
+				return;
+			}
+			entries = fs.readdirSync(dirPath, { withFileTypes: true });
+		} catch {
+			return;
+		}
+
+		for (const entry of entries) {
+			const entryPath = path.join(dirPath, entry.name);
+			if (entry.isSymbolicLink()) {
+				this._console.warn(`Skip the symbolic link at ${entryPath}`);
+				continue;
+			}
+
+			if (entry.isDirectory()) {
+				this.warnSymbolicLinksInTree(entryPath);
 			}
 		}
 	}
@@ -899,7 +908,7 @@ export class DoculaBuilder {
 			["changelogPath", options.changelogPath],
 		] as const) {
 			if (hasUnsafePathSegment(value)) {
-				throw new Error(`${name} must not contain a . or .. path segment`);
+				throw new Error(`${name} must not contain a .. path segment`);
 			}
 		}
 	}
@@ -1283,20 +1292,8 @@ export class DoculaBuilder {
 		return _buildApiHomePage(this._ecto, data);
 	}
 
-	public getChangelogEntries(
-		changelogPath: string,
-		cachedEntries?: Map<string, DoculaChangelogEntry>,
-		previousHashes?: Record<string, string>,
-		currentHashes?: Record<string, string>,
-	): DoculaChangelogEntry[] {
-		return _getChangelogEntries(
-			changelogPath,
-			this._options,
-			this._hash,
-			cachedEntries,
-			previousHashes,
-			currentHashes,
-		);
+	public getChangelogEntries(changelogPath: string): DoculaChangelogEntry[] {
+		return _getChangelogEntries(changelogPath, this._options);
 	}
 
 	public parseChangelogEntry(filePath: string): DoculaChangelogEntry {
@@ -1340,37 +1337,15 @@ export class DoculaBuilder {
 	public getDocuments(
 		sitePath: string,
 		doculaData: DoculaData,
-		cachedDocs?: Map<string, DoculaDocument>,
-		previousDocHashes?: Record<string, string>,
-		currentDocHashes?: Record<string, string>,
 	): DoculaDocument[] {
-		return _getDocuments(
-			sitePath,
-			doculaData,
-			this._options,
-			this._hash,
-			cachedDocs,
-			previousDocHashes,
-			currentDocHashes,
-		);
+		return _getDocuments(sitePath, doculaData, this._options);
 	}
 
 	public getDocumentInDirectory(
 		sitePath: string,
 		docsRootPath: string,
-		cachedDocs?: Map<string, DoculaDocument>,
-		previousDocHashes?: Record<string, string>,
-		currentDocHashes?: Record<string, string>,
 	): DoculaDocument[] {
-		return _getDocumentInDirectory(
-			sitePath,
-			docsRootPath,
-			this._options,
-			this._hash,
-			cachedDocs,
-			previousDocHashes,
-			currentDocHashes,
-		);
+		return _getDocumentInDirectory(sitePath, docsRootPath, this._options);
 	}
 
 	public getSections(

@@ -7,11 +7,13 @@ order: 20
 
 Docula uses a `.cache` directory inside your site folder to store intermediate build artifacts. This improves rebuild performance by avoiding redundant work when nothing has changed.
 
+The build skips a symbolic link in the site folder. The build also refuses to write through a symbolic link in the output path or in `.cache`. The build refuses an output path when a site path component above that output path is a symbolic link.
+
 ## What is cached
 
 ### Template overrides
 
-When you use [partial template overrides](/docs/partial-templates), Docula merges your override files with the built-in template into `.cache/templates/{templateName}/`. On subsequent builds, Docula compares content hashes (stored in `.manifest.json`) and incrementally updates only the files that have been added, changed, or removed.
+When you use [partial template overrides](/docs/partial-templates), Docula merges your override files with the built-in template into `.cache/templates/{templateName}/`. Docula rebuilds this directory on each build. The build does not trust files that a previous build wrote there.
 
 ```
 site/
@@ -57,7 +59,7 @@ Set `ttl` to `0` to disable GitHub caching entirely and always fetch fresh data 
 
 Docula tracks content hashes for all source files (documents, changelog entries, assets, config, and templates) in a build manifest. On subsequent builds, only changed content is re-processed:
 
-- **Documents and changelog entries** — Parsed markdown objects are cached to disk. Unchanged files are loaded from cache instead of being re-parsed through the Writr renderer.
+- **Documents and changelog entries** — The build parses each source file on every rebuild. The build manifest still records content hashes for change detection.
 - **Assets** — Unchanged assets (favicon, logo, CSS, JS, public folder files) are not re-copied to the output directory.
 - **Full build skip** — If nothing has changed and the output directory exists, the build returns immediately. This is especially useful in `--watch` mode.
 
@@ -66,11 +68,9 @@ site/
   .cache/
     build/
       manifest.json      # content hashes for all source files
-      documents.json     # cached parsed document objects
-      changelog.json     # cached parsed changelog entry objects
 ```
 
-A config change (e.g., changing `siteTitle`) invalidates the entire manifest and forces a full rebuild. A template change re-renders all pages but reuses cached parsed documents.
+A config change (for example, a change to `siteTitle`) invalidates the manifest and forces a full rebuild. A template change re-renders all pages.
 
 ## Clearing the cache
 

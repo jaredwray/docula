@@ -1,8 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import type { Hashery } from "hashery";
 import { Writr, type WritrOptions } from "writr";
-import { hashFile } from "./builder-cache.js";
 import { isConfinedDirectory, isConfinedRegularFile } from "./builder-utils.js";
 import type { DoculaOptions } from "./options.js";
 import type { DoculaData, DoculaDocument, DoculaSection } from "./types.js";
@@ -85,10 +83,6 @@ export function getDocuments(
 	sitePath: string,
 	doculaData: DoculaData,
 	options: DoculaOptions,
-	hash: Hashery,
-	cachedDocs?: Map<string, DoculaDocument>,
-	previousDocHashes?: Record<string, string>,
-	currentDocHashes?: Record<string, string>,
 ): DoculaDocument[] {
 	let documents: DoculaDocument[] = [];
 	if (fs.existsSync(sitePath)) {
@@ -98,15 +92,7 @@ export function getDocuments(
 		}
 
 		// Get top level documents
-		documents = getDocumentInDirectory(
-			sitePath,
-			sitePath,
-			options,
-			hash,
-			cachedDocs,
-			previousDocHashes,
-			currentDocHashes,
-		);
+		documents = getDocumentInDirectory(sitePath, sitePath, options);
 
 		// Get all sections and parse them
 		doculaData.sections = getSections(sitePath, options);
@@ -118,10 +104,6 @@ export function getDocuments(
 				sectionPath,
 				sitePath,
 				options,
-				hash,
-				cachedDocs,
-				previousDocHashes,
-				currentDocHashes,
 			);
 			documents = [...documents, ...sectionDocuments];
 		}
@@ -134,10 +116,6 @@ export function getDocumentInDirectory(
 	sitePath: string,
 	docsRootPath: string,
 	options: DoculaOptions,
-	hash: Hashery,
-	cachedDocs?: Map<string, DoculaDocument>,
-	previousDocHashes?: Record<string, string>,
-	currentDocHashes?: Record<string, string>,
 ): DoculaDocument[] {
 	const documents: DoculaDocument[] = [];
 	const documentList = fs.readdirSync(sitePath);
@@ -145,23 +123,10 @@ export function getDocumentInDirectory(
 	if (documentList.length > 0) {
 		for (const document of documentList) {
 			const documentPath = `${sitePath}/${document}`;
-			const relativeKey = path.relative(docsRootPath, documentPath);
 			if (
 				(document.endsWith(".md") || document.endsWith(".mdx")) &&
 				isConfinedRegularFile(documentPath, docsRootPath)
 			) {
-				// Re-parse on a cache hit so cached path and HTML fields stay unused.
-				if (cachedDocs && previousDocHashes && currentDocHashes) {
-					const docHash =
-						currentDocHashes[relativeKey] ?? hashFile(hash, documentPath);
-					const prevHash = previousDocHashes[relativeKey];
-					const cached = cachedDocs.get(relativeKey);
-					if (cached && prevHash === docHash) {
-						documents.push(parseDocumentData(documentPath, options));
-						continue;
-					}
-				}
-
 				const documentData = parseDocumentData(documentPath, options);
 				documents.push(documentData);
 			}

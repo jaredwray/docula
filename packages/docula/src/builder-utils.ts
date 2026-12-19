@@ -49,7 +49,7 @@ export function isPathWithinBasePath(
 }
 
 /**
- * Return true when value contains a `.` or `..` path segment.
+ * Return true when value contains a `..` path segment.
  * Empty values are safe. Callers use this for output subdirectory names.
  */
 export function hasUnsafePathSegment(value: string): boolean {
@@ -57,9 +57,7 @@ export function hasUnsafePathSegment(value: string): boolean {
 		return false;
 	}
 
-	return value
-		.split(/[\\/]/)
-		.some((segment) => segment === "." || segment === "..");
+	return value.split(/[\\/]/).some((segment) => segment === "..");
 }
 
 /**
@@ -106,10 +104,6 @@ export function isConfinedDirectory(
 	}
 }
 
-/**
- * Resolve candidate against the output root and throw when the result
- * leaves that root.
- */
 function isSymbolicLink(filePath: string): boolean {
 	try {
 		return fs.lstatSync(filePath).isSymbolicLink();
@@ -155,9 +149,34 @@ export function assertInsideOutput(output: string, candidate: string): string {
 }
 
 /**
- * Return true when a cache directory is missing or is a real directory
- * inside the site root.
+ * Throw when the output root or a site path component above it is a
+ * symbolic link.
  */
+export function assertSafeOutputRoot(sitePath: string, output: string): void {
+	const resolvedSite = path.resolve(sitePath);
+	const resolvedOutput = path.resolve(output);
+	assertInsideOutput(resolvedOutput, resolvedOutput);
+
+	if (!isPathWithinBasePath(resolvedOutput, resolvedSite)) {
+		return;
+	}
+
+	const relativePath = path.relative(resolvedSite, resolvedOutput);
+	if (relativePath === "") {
+		return;
+	}
+
+	let current = resolvedSite;
+	for (const segment of relativePath.split(path.sep)) {
+		current = path.join(current, segment);
+		if (isSymbolicLink(current)) {
+			throw new Error(
+				`Output path leaves the output directory: ${resolvedOutput}`,
+			);
+		}
+	}
+}
+
 export function removeSymbolicLink(filePath: string): void {
 	try {
 		if (fs.lstatSync(filePath).isSymbolicLink()) {
@@ -168,6 +187,10 @@ export function removeSymbolicLink(filePath: string): void {
 	}
 }
 
+/**
+ * Return true when a cache directory is missing or is a real directory
+ * inside the site root.
+ */
 export function isSafeCacheDirectory(
 	sitePath: string,
 	cachePath: string,

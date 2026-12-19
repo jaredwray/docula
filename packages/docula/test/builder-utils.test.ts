@@ -3,6 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
 	assertInsideOutput,
+	assertSafeOutputRoot,
 	buildAbsoluteSiteUrl,
 	buildGtmEnvironmentParams,
 	buildUrlPath,
@@ -100,10 +101,10 @@ describe("builder-utils", () => {
 		});
 
 		it("rejects dot and parent segments", () => {
-			expect(hasUnsafePathSegment(".")).toBe(true);
+			expect(hasUnsafePathSegment(".")).toBe(false);
 			expect(hasUnsafePathSegment("..")).toBe(true);
 			expect(hasUnsafePathSegment("docs/../escaped")).toBe(true);
-			expect(hasUnsafePathSegment("docs/./nested")).toBe(true);
+			expect(hasUnsafePathSegment("docs/./nested")).toBe(false);
 		});
 	});
 
@@ -189,6 +190,20 @@ describe("builder-utils", () => {
 			fs.symlinkSync(realOutput, linkOutput);
 			expect(() =>
 				assertInsideOutput(linkOutput, path.join(linkOutput, "index.html")),
+			).toThrow("Output path leaves the output directory");
+		});
+
+		it("allows the site path as the output root", () => {
+			const sitePath = makeTempDir("assert-output-site-root");
+			expect(() => assertSafeOutputRoot(sitePath, sitePath)).not.toThrow();
+		});
+
+		it("throws when a site path above the output root is a symbolic link", () => {
+			const sitePath = makeTempDir("assert-output-parent-site");
+			const outside = makeTempDir("assert-output-parent-out");
+			fs.symlinkSync(outside, path.join(sitePath, "build"));
+			expect(() =>
+				assertSafeOutputRoot(sitePath, path.join(sitePath, "build", "html")),
 			).toThrow("Output path leaves the output directory");
 		});
 

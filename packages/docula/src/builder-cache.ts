@@ -8,11 +8,7 @@ import {
 } from "./builder-utils.js";
 import type { DoculaConsole } from "./console.js";
 import type { DoculaOptions } from "./options.js";
-import type {
-	BuildManifest,
-	DoculaChangelogEntry,
-	DoculaDocument,
-} from "./types.js";
+import type { BuildManifest } from "./types.js";
 
 function canUseBuildCache(sitePath: string): boolean {
 	const cacheRoot = path.join(sitePath, ".cache");
@@ -286,113 +282,6 @@ export function hashAssetAndCheckSkip(
 	}
 
 	return false;
-}
-
-export function loadCachedDocuments(
-	sitePath: string,
-): Map<string, DoculaDocument> {
-	if (!canUseBuildCache(sitePath)) {
-		return new Map();
-	}
-
-	const cachePath = path.join(sitePath, ".cache", "build", "documents.json");
-	if (!isConfinedRegularFile(cachePath, sitePath)) {
-		return new Map();
-	}
-
-	try {
-		const data = JSON.parse(fs.readFileSync(cachePath, "utf8")) as Record<
-			string,
-			DoculaDocument
-		>;
-		return new Map(Object.entries(data));
-	} catch {
-		/* v8 ignore next -- @preserve */
-		return new Map();
-	}
-}
-
-export function saveCachedDocuments(
-	sitePath: string,
-	documents: DoculaDocument[],
-): void {
-	try {
-		const cacheRoot = path.join(sitePath, ".cache");
-		const dir = path.join(cacheRoot, "build");
-		if (
-			!isSafeCacheDirectory(sitePath, cacheRoot) ||
-			!isSafeCacheDirectory(sitePath, dir)
-		) {
-			return;
-		}
-
-		const docsRoot = path.join(sitePath, "docs");
-		const map: Record<string, DoculaDocument> = {};
-		for (const doc of documents) {
-			const relativeKey = path.relative(docsRoot, doc.documentPath);
-			map[relativeKey] = doc;
-		}
-
-		fs.mkdirSync(dir, { recursive: true });
-		const cachePath = path.join(dir, "documents.json");
-		removeSymbolicLink(cachePath);
-		fs.writeFileSync(cachePath, JSON.stringify(map));
-	} catch {
-		/* v8 ignore next -- @preserve */
-		// Non-critical: cache save failure does not affect build correctness
-	}
-}
-
-export function loadCachedChangelog(
-	sitePath: string,
-): Map<string, DoculaChangelogEntry> {
-	if (!canUseBuildCache(sitePath)) {
-		return new Map();
-	}
-
-	const cachePath = path.join(sitePath, ".cache", "build", "changelog.json");
-	if (!isConfinedRegularFile(cachePath, sitePath)) {
-		return new Map();
-	}
-
-	try {
-		const data = JSON.parse(fs.readFileSync(cachePath, "utf8")) as Record<
-			string,
-			DoculaChangelogEntry
-		>;
-		return new Map(Object.entries(data));
-	} catch {
-		return new Map();
-	}
-}
-
-export function saveCachedChangelog(
-	sitePath: string,
-	entries: DoculaChangelogEntry[],
-): void {
-	try {
-		const cacheRoot = path.join(sitePath, ".cache");
-		const dir = path.join(cacheRoot, "build");
-		if (
-			!isSafeCacheDirectory(sitePath, cacheRoot) ||
-			!isSafeCacheDirectory(sitePath, dir)
-		) {
-			return;
-		}
-
-		fs.mkdirSync(dir, { recursive: true });
-		const map: Record<string, DoculaChangelogEntry> = {};
-		for (const entry of entries) {
-			map[entry.slug] = entry;
-		}
-
-		const cachePath = path.join(dir, "changelog.json");
-		removeSymbolicLink(cachePath);
-		fs.writeFileSync(cachePath, JSON.stringify(map));
-	} catch {
-		/* v8 ignore next -- @preserve */
-		// Non-critical: cache save failure does not affect build correctness
-	}
 }
 
 export function ensureCacheInGitignore(

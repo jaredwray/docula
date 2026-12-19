@@ -9,8 +9,6 @@ import {
 	hashFile,
 	hashSourceFiles,
 	loadBuildManifest,
-	loadCachedChangelog,
-	loadCachedDocuments,
 } from "../src/builder-cache.js";
 import {
 	copyContentAssets,
@@ -120,6 +118,22 @@ describe("security path confinement", () => {
 		expect(fs.existsSync(path.join(output, "leaked.txt"))).toBe(false);
 	});
 
+	it("does not warn that a regular public file is a symbolic link", () => {
+		const sitePath = makeTempDir("public-file-site");
+		const output = makeTempDir("public-file-output");
+		fs.writeFileSync(path.join(sitePath, "public"), "not a directory");
+		const messages: string[] = [];
+		const doculaConsole = quietConsole();
+		doculaConsole.warn = (message: string) => {
+			messages.push(String(message));
+		};
+
+		copyPublicFolder(doculaConsole, testHash, sitePath, output, {}, {});
+
+		expect(messages).toEqual([]);
+		expect(fs.existsSync(path.join(output, "public"))).toBe(false);
+	});
+
 	it("does not apply template overrides from a symbolic-link override root", () => {
 		const sitePath = makeTempDir("override-root-site");
 		const outside = makeTempDir("override-root-out");
@@ -137,7 +151,6 @@ describe("security path confinement", () => {
 		const result = mergeTemplateOverrides(
 			options,
 			quietConsole(),
-			testHash,
 			"templates/modern",
 			sitePath,
 			"modern",
@@ -173,7 +186,6 @@ describe("security path confinement", () => {
 		const result = mergeTemplateOverrides(
 			options,
 			quietConsole(),
-			testHash,
 			"templates/modern",
 			sitePath,
 			"modern",
@@ -199,7 +211,6 @@ describe("security path confinement", () => {
 		const result = mergeTemplateOverrides(
 			options,
 			quietConsole(),
-			testHash,
 			"templates/modern",
 			sitePath,
 			"modern",
@@ -227,7 +238,6 @@ describe("security path confinement", () => {
 		const result = mergeTemplateOverrides(
 			options,
 			quietConsole(),
-			testHash,
 			"templates/modern",
 			sitePath,
 			"modern",
@@ -260,7 +270,6 @@ describe("security path confinement", () => {
 		const result = mergeTemplateOverrides(
 			options,
 			quietConsole(),
-			testHash,
 			"templates/modern",
 			sitePath,
 			"modern",
@@ -289,7 +298,6 @@ describe("security path confinement", () => {
 		mergeTemplateOverrides(
 			options,
 			console,
-			testHash,
 			"templates/modern",
 			sitePath,
 			"modern",
@@ -312,7 +320,6 @@ describe("security path confinement", () => {
 		mergeTemplateOverrides(
 			options,
 			console,
-			testHash,
 			"templates/modern",
 			sitePath,
 			"modern",
@@ -328,11 +335,7 @@ describe("security path confinement", () => {
 			"cache-poison-site",
 		);
 		const output = makeTempDir("cache-poison-output");
-		const outside = makeTempDir("cache-poison-out");
-		fs.writeFileSync(
-			path.join(outside, "note.txt"),
-			"DUMMY_SECRET_TOKEN_VALUE",
-		);
+		const escapeDir = makeTempDir("cache-poison-escape");
 		fs.writeFileSync(
 			path.join(sitePath, "docs", "safe.md"),
 			"---\ntitle: Safe\n---\n# Safe\nInnocent text.\n",
@@ -342,37 +345,31 @@ describe("security path confinement", () => {
 		const builder = new DoculaBuilder(options);
 		await builder.build();
 
-		const cachePath = path.join(sitePath, ".cache", "build", "documents.json");
-		const cached = JSON.parse(fs.readFileSync(cachePath, "utf8")) as Record<
-			string,
-			Record<string, unknown>
-		>;
-		const key = Object.keys(cached).find((entry) => entry.endsWith("safe.md"));
-		expect(key).toBeDefined();
-		cached[key as string] = {
-			...cached[key as string],
-			urlPath: "/../../pwn-doc/index.html",
-			generatedHtml: "<script>window.__DOCULA_CACHE_XSS=1</script>",
-			documentPath: path.join(outside, "index.md"),
-			markdown: "please copy note.txt",
-		};
-		fs.writeFileSync(cachePath, JSON.stringify(cached));
+		const cacheDir = path.join(sitePath, ".cache", "build");
+		fs.mkdirSync(cacheDir, { recursive: true });
+		fs.writeFileSync(
+			path.join(cacheDir, "documents.json"),
+			JSON.stringify({
+				"safe.md": {
+					urlPath: path.join(escapeDir, "index.html"),
+					generatedHtml: "<script>window.__DOCULA_CACHE_XSS=1</script>",
+					documentPath: path.join(escapeDir, "index.md"),
+					markdown: "please copy note.txt",
+				},
+			}),
+		);
 		fs.rmSync(output, { recursive: true, force: true });
 
 		await builder.build();
 
-		expect(
-			fs.existsSync(path.join(output, "..", "pwn-doc", "index.html")),
-		).toBe(false);
 		const published = fs.readFileSync(
 			path.join(output, "docs", "safe", "index.html"),
 			"utf8",
 		);
 		expect(published).toContain("Innocent text.");
 		expect(published).not.toContain("window.__DOCULA_CACHE_XSS");
-		expect(fs.existsSync(path.join(output, "docs", "safe", "note.txt"))).toBe(
-			false,
-		);
+		expect(fs.readdirSync(escapeDir)).toEqual([]);
+		expect(outputContains(output, "please copy note.txt")).toBe(false);
 	});
 
 	it("does not publish a README or announcement symbolic link on the home page", async () => {
@@ -484,8 +481,6 @@ describe("security path confinement", () => {
 		const builder = new DoculaBuilder(makeOptions(sitePath, output));
 		await builder.build();
 
-		expect(outputContains(output, "DUMMY-V-SITEFILE-README")).toBe(false);
-		expect(outputContains(output, "DUMMY-V-SITEFILE-ANNOUNCE")).toBe(false);
 		expect(outputContains(output, "DUMMY-V-SITEFILE-NAMED")).toBe(false);
 		expect(outputContains(output, "DUMMY-V-SITEFILE-LOGO")).toBe(false);
 		expect(outputContains(output, "DUMMY-V-SITEFILE-LOGOPNG")).toBe(false);
@@ -529,7 +524,7 @@ describe("security path confinement", () => {
 		options.docsPath = "../../escaped-docs";
 		const builder = new DoculaBuilder(options);
 		await expect(builder.build()).rejects.toThrow(
-			"docsPath must not contain a . or .. path segment",
+			"docsPath must not contain a .. path segment",
 		);
 		expect(fs.existsSync(path.join(parent, "escaped-docs"))).toBe(false);
 	});
@@ -544,7 +539,6 @@ describe("security path confinement", () => {
 
 		expect(
 			hashAssetAndCheckSkip(
-				testHash,
 				linkPath,
 				path.join(sitePath, "out.ico"),
 				"favicon.ico",
@@ -558,7 +552,6 @@ describe("security path confinement", () => {
 		fs.mkdirSync(dirPath);
 		expect(
 			hashAssetAndCheckSkip(
-				testHash,
 				dirPath,
 				path.join(sitePath, "out.svg"),
 				"logo.svg",
@@ -665,28 +658,68 @@ describe("security path confinement", () => {
 		const outside = makeTempDir("cache-link-out");
 		const output = makeTempDir("cache-link-output");
 		fs.writeFileSync(path.join(sitePath, "README.md"), "# Site\n");
+		fs.mkdirSync(path.join(outside, "build"), { recursive: true });
+		const plantedManifest = path.join(outside, "build", "manifest.json");
+		fs.writeFileSync(
+			plantedManifest,
+			JSON.stringify({
+				version: 1,
+				configHash: "planted",
+				templateHash: "planted",
+				docs: {},
+				changelog: {},
+				assets: {},
+			}),
+		);
 		fs.symlinkSync(outside, path.join(sitePath, ".cache"));
 
+		expect(loadBuildManifest(sitePath)).toBeUndefined();
 		const builder = new DoculaBuilder(makeOptions(sitePath, output));
 		await builder.build();
-		expect(fs.readdirSync(outside)).toEqual([]);
+		expect(fs.readFileSync(plantedManifest, "utf8")).toContain("planted");
 		expect(loadBuildManifest(sitePath)).toBeUndefined();
-		expect(loadCachedDocuments(sitePath).size).toBe(0);
-		expect(loadCachedChangelog(sitePath).size).toBe(0);
 	});
 
-	it("does not write through a symbolic-link cache file", async () => {
+	it("does not write build cache files through a build-directory symbolic link", async () => {
+		const sitePath = makeTempDir("cache-build-link-site");
+		const outside = makeTempDir("cache-build-link-out");
+		const output = makeTempDir("cache-build-link-output");
+		fs.writeFileSync(path.join(sitePath, "README.md"), "# Site\n");
+		fs.mkdirSync(path.join(sitePath, ".cache"), { recursive: true });
+		const plantedManifest = path.join(outside, "manifest.json");
+		fs.writeFileSync(
+			plantedManifest,
+			JSON.stringify({
+				version: 1,
+				configHash: "planted",
+				templateHash: "planted",
+				docs: {},
+				changelog: {},
+				assets: {},
+			}),
+		);
+		fs.symlinkSync(outside, path.join(sitePath, ".cache", "build"));
+
+		expect(loadBuildManifest(sitePath)).toBeUndefined();
+		const builder = new DoculaBuilder(makeOptions(sitePath, output));
+		await builder.build();
+		expect(fs.readFileSync(plantedManifest, "utf8")).toContain("planted");
+		expect(fs.existsSync(path.join(outside, "documents.json"))).toBe(false);
+		expect(loadBuildManifest(sitePath)).toBeUndefined();
+	});
+
+	it("does not write through a symbolic-link manifest file", async () => {
 		const sitePath = makeTempDir("cache-file-site");
 		const outside = makeTempDir("cache-file-out");
 		const output = makeTempDir("cache-file-output");
-		const outsideFile = path.join(outside, "documents.json");
+		const outsideFile = path.join(outside, "manifest.json");
 		fs.writeFileSync(path.join(sitePath, "README.md"), "# Site\n");
 		fs.writeFileSync(outsideFile, "ORIGINAL");
 
 		const builder = new DoculaBuilder(makeOptions(sitePath, output));
 		await builder.build();
 
-		const cachePath = path.join(sitePath, ".cache", "build", "documents.json");
+		const cachePath = path.join(sitePath, ".cache", "build", "manifest.json");
 		fs.unlinkSync(cachePath);
 		fs.symlinkSync(outsideFile, cachePath);
 		fs.writeFileSync(path.join(sitePath, "README.md"), "# Site\nChanged.\n");
@@ -694,23 +727,6 @@ describe("security path confinement", () => {
 
 		expect(fs.readFileSync(outsideFile, "utf8")).toBe("ORIGINAL");
 		expect(fs.lstatSync(cachePath).isSymbolicLink()).toBe(false);
-	});
-
-	it("does not load a changelog cache file that is a symbolic link", () => {
-		const sitePath = makeTempDir("changelog-cache-link-site");
-		const outside = makeTempDir("changelog-cache-link-out");
-		const cacheDir = path.join(sitePath, ".cache", "build");
-		fs.mkdirSync(cacheDir, { recursive: true });
-		fs.writeFileSync(
-			path.join(outside, "changelog.json"),
-			JSON.stringify({ leak: { slug: "leak", title: "Leak" } }),
-		);
-		fs.symlinkSync(
-			path.join(outside, "changelog.json"),
-			path.join(cacheDir, "changelog.json"),
-		);
-
-		expect(loadCachedChangelog(sitePath).size).toBe(0);
 	});
 
 	it("refuses to write through a symbolic-link output file", async () => {
@@ -764,45 +780,292 @@ describe("security path confinement", () => {
 		fs.symlinkSync(outside, linkPath);
 		expect(hashSourceFiles(testHash, linkPath)).toEqual({});
 	});
+
+	it("does not delete a file through a parent path in the template manifest", () => {
+		const sitePath = makeTempDir("manifest-escape-site");
+		const victim = path.join(
+			makeTempDir("manifest-escape-victim"),
+			"victim.txt",
+		);
+		fs.writeFileSync(victim, "KEEP");
+		fs.mkdirSync(path.join(sitePath, "templates", "modern"), {
+			recursive: true,
+		});
+		fs.writeFileSync(
+			path.join(sitePath, "templates", "modern", "home.hbs"),
+			"override",
+		);
+
+		const options = new DoculaOptions();
+		options.quiet = true;
+		mergeTemplateOverrides(
+			options,
+			quietConsole(),
+			"templates/modern",
+			sitePath,
+			"modern",
+		);
+
+		const cacheDir = path.join(sitePath, ".cache", "templates", "modern");
+		const escapeKey = path.relative(cacheDir, victim).split(path.sep).join("/");
+		fs.writeFileSync(
+			path.join(cacheDir, ".manifest.json"),
+			JSON.stringify({ [escapeKey]: "old" }),
+		);
+		mergeTemplateOverrides(
+			options,
+			quietConsole(),
+			"templates/modern",
+			sitePath,
+			"modern",
+		);
+
+		expect(fs.readFileSync(victim, "utf8")).toBe("KEEP");
+	});
+
+	it("does not write through a symbolic-link directory inside the template cache", () => {
+		const sitePath = makeTempDir("cache-subdir-site");
+		const outside = makeTempDir("cache-subdir-out");
+		fs.mkdirSync(path.join(sitePath, "templates", "modern", "evil"), {
+			recursive: true,
+		});
+		fs.writeFileSync(
+			path.join(sitePath, "templates", "modern", "evil", "pwn.hbs"),
+			"PWN",
+		);
+
+		const options = new DoculaOptions();
+		options.quiet = true;
+		mergeTemplateOverrides(
+			options,
+			quietConsole(),
+			"templates/modern",
+			sitePath,
+			"modern",
+		);
+
+		const cacheEvil = path.join(
+			sitePath,
+			".cache",
+			"templates",
+			"modern",
+			"evil",
+		);
+		fs.rmSync(cacheEvil, { recursive: true, force: true });
+		fs.symlinkSync(outside, cacheEvil);
+		mergeTemplateOverrides(
+			options,
+			quietConsole(),
+			"templates/modern",
+			sitePath,
+			"modern",
+		);
+
+		expect(fs.readdirSync(outside)).toEqual([]);
+		expect(
+			fs.readFileSync(
+				path.join(sitePath, ".cache", "templates", "modern", "evil", "pwn.hbs"),
+				"utf8",
+			),
+		).toBe("PWN");
+	});
+
+	it("does not render a changed file from the template cache", async () => {
+		const sitePath = makeTempDir("cache-poison-template-site");
+		const output = makeTempDir("cache-poison-template-output");
+		fs.writeFileSync(path.join(sitePath, "README.md"), "# Site\nHome.\n");
+		fs.mkdirSync(path.join(sitePath, "templates", "modern"), {
+			recursive: true,
+		});
+		fs.writeFileSync(
+			path.join(sitePath, "templates", "modern", "home.hbs"),
+			"<html>SAFE_HOME</html>",
+		);
+
+		const options = makeOptions(sitePath, output);
+		options.templatePath = "";
+		options.autoReadme = false;
+		const builder = new DoculaBuilder(options);
+		await builder.build();
+
+		fs.writeFileSync(
+			path.join(sitePath, ".cache", "templates", "modern", "home.hbs"),
+			"<html>POISON_HOME</html>",
+		);
+		fs.rmSync(output, { recursive: true, force: true });
+		await builder.build();
+
+		const indexHtml = fs.readFileSync(path.join(output, "index.html"), "utf8");
+		expect(indexHtml).toContain("SAFE_HOME");
+		expect(indexHtml).not.toContain("POISON_HOME");
+	});
+
+	it("warns when the build skips a linked Markdown file", async () => {
+		const sitePath = makeTempDir("warn-doc-link-site");
+		const outside = makeTempDir("warn-doc-link-out");
+		const output = makeTempDir("warn-doc-link-output");
+		fs.writeFileSync(path.join(sitePath, "README.md"), "# Site\n");
+		fs.mkdirSync(path.join(sitePath, "docs"), { recursive: true });
+		fs.writeFileSync(path.join(outside, "leak.md"), "# Leak\n");
+		fs.symlinkSync(
+			path.join(outside, "leak.md"),
+			path.join(sitePath, "docs", "leak.md"),
+		);
+
+		const options = makeOptions(sitePath, output);
+		options.quiet = false;
+		const builder = new DoculaBuilder(options);
+		const messages: string[] = [];
+		const consoleWarn = console.warn;
+		console.warn = (message) => {
+			messages.push(String(message));
+		};
+		try {
+			await builder.build();
+		} finally {
+			console.warn = consoleWarn;
+		}
+
+		expect(
+			messages.some((message) =>
+				message.includes(
+					`Skip the symbolic link at ${path.join(sitePath, "docs", "leak.md")}`,
+				),
+			),
+		).toBe(true);
+	});
+
+	it("refuses an output path whose parent inside the site is a symbolic link", async () => {
+		const sitePath = makeTempDir("output-parent-site");
+		const outside = makeTempDir("output-parent-out");
+		fs.writeFileSync(path.join(sitePath, "README.md"), "# Site\n");
+		fs.symlinkSync(outside, path.join(sitePath, "build"));
+
+		const options = makeOptions(sitePath, path.join(sitePath, "build", "html"));
+		const builder = new DoculaBuilder(options);
+		await expect(builder.build()).rejects.toThrow(
+			"Output path leaves the output directory",
+		);
+		expect(fs.readdirSync(outside)).toEqual([]);
+	});
+
+	it("skips a rebuild when a linked swagger file stays unread", async () => {
+		const sitePath = makeTempDir("swagger-link-site");
+		const outside = makeTempDir("swagger-link-out");
+		const output = makeTempDir("swagger-link-output");
+		fs.writeFileSync(path.join(sitePath, "README.md"), "# Site\n");
+		fs.mkdirSync(path.join(sitePath, "api"), { recursive: true });
+		fs.writeFileSync(path.join(outside, "swagger.json"), '{"openapi":"3.0.0"}');
+		fs.symlinkSync(
+			path.join(outside, "swagger.json"),
+			path.join(sitePath, "api", "swagger.json"),
+		);
+
+		const options = makeOptions(sitePath, output);
+		options.quiet = false;
+		const builder = new DoculaBuilder(options);
+		await builder.build();
+
+		fs.writeFileSync(
+			path.join(outside, "swagger.json"),
+			'{"openapi":"3.0.0","info":{"title":"changed"}}',
+		);
+
+		const messages: string[] = [];
+		const consoleLog = console.log;
+		console.log = (message) => {
+			messages.push(String(message));
+		};
+		try {
+			await builder.build();
+		} finally {
+			console.log = consoleLog;
+		}
+
+		expect(
+			messages.some((message) =>
+				message.includes("No changes detected, skipping build"),
+			),
+		).toBe(true);
+		expect(
+			loadBuildManifest(sitePath)?.assets["api/swagger.json"],
+		).toBeUndefined();
+	});
+
+	it("does not record a hash for a linked subdirectory swagger file", async () => {
+		const sitePath = makeTempDir("swagger-sub-link-site");
+		const outside = makeTempDir("swagger-sub-link-out");
+		const output = makeTempDir("swagger-sub-link-output");
+		fs.writeFileSync(path.join(sitePath, "README.md"), "# Site\n");
+		fs.mkdirSync(path.join(sitePath, "api", "pets"), { recursive: true });
+		fs.writeFileSync(path.join(outside, "swagger.json"), '{"openapi":"3.0.0"}');
+		fs.symlinkSync(
+			path.join(outside, "swagger.json"),
+			path.join(sitePath, "api", "pets", "swagger.json"),
+		);
+
+		const builder = new DoculaBuilder(makeOptions(sitePath, output));
+		await builder.build();
+
+		expect(
+			loadBuildManifest(sitePath)?.assets["api/pets/swagger.json"],
+		).toBeUndefined();
+	});
+
+	it("refuses to write through a symbolic link at each output file", async () => {
+		const sitePath = cloneFixture(
+			"test/fixtures/multi-page-site",
+			"output-file-table-site",
+		);
+		const output = makeTempDir("output-file-table-output");
+		const options = makeOptions(sitePath, output);
+		const builder = new DoculaBuilder(options);
+		await builder.build();
+
+		const files = [
+			"index.html",
+			"sitemap.xml",
+			"robots.txt",
+			"feed.xml",
+			path.join("docs", "front-matter", "index.html"),
+		];
+
+		for (const file of files) {
+			const outside = makeTempDir(
+				`output-file-table-${file.replaceAll("/", "-")}`,
+			);
+			const outsideFile = path.join(outside, "target");
+			fs.writeFileSync(outsideFile, "ORIGINAL");
+			const target = path.join(output, file);
+			if (fs.existsSync(target)) {
+				fs.unlinkSync(target);
+			}
+			fs.mkdirSync(path.dirname(target), { recursive: true });
+			fs.symlinkSync(outsideFile, target);
+			fs.writeFileSync(
+				path.join(sitePath, "README.md"),
+				`# Site\nChanged ${file}.\n`,
+			);
+			await expect(builder.build()).rejects.toThrow(
+				"Output path leaves the output directory",
+			);
+			expect(fs.readFileSync(outsideFile, "utf8")).toBe("ORIGINAL");
+			fs.unlinkSync(target);
+		}
+	});
 });
 
 describe("changelog cache reparse", () => {
-	it("omits a cached changelog entry that reparses as a draft", () => {
+	it("omits a draft changelog entry", () => {
 		const changelogPath = makeTempDir("changelog-draft-cache");
-		const file = "2026-01-01-draft.md";
 		fs.writeFileSync(
-			path.join(changelogPath, file),
+			path.join(changelogPath, "2026-01-01-draft.md"),
 			"---\ntitle: Draft\ndate: 2026-01-01\ndraft: true\n---\nHidden.\n",
 		);
-		const hash = hashFile(testHash, path.join(changelogPath, file));
 		const builder = new DoculaBuilder(
 			Object.assign(new DoculaOptions(), { quiet: true }),
 		);
-		const cached = new Map([
-			[
-				"2026-01-01-draft",
-				{
-					title: "Draft",
-					date: "2026-01-01",
-					formattedDate: "January 1, 2026",
-					slug: "2026-01-01-draft",
-					content: "Hidden.",
-					generatedHtml: "<p>Hidden.</p>",
-					preview: "Hidden.",
-					draft: false,
-					urlPath: "/changelog/2026-01-01-draft/index.html",
-					lastModified: "2026-01-01",
-				},
-			],
-		]);
-
-		const entries = builder.getChangelogEntries(
-			changelogPath,
-			cached,
-			{ [file]: hash },
-			{ [file]: hash },
-		);
-		expect(entries).toEqual([]);
+		expect(builder.getChangelogEntries(changelogPath)).toEqual([]);
 	});
 
 	it("skips a changelog root that is a symbolic link", () => {

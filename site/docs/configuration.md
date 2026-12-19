@@ -191,3 +191,5 @@ When both config files exist, Docula loads them in this order (first found wins)
 | `googleTagManagerEnv` | `string` | - | Google Tag Manager environment name (`gtm_preview`), e.g., `'env-3'`. Applies to GTM container IDs only; requires `googleTagManagerAuth`. |
 | `autoReadme` | `boolean` | `true` | Automatically use the project root `README.md` as the home page when no `README.md` exists in the site directory. The leading `# Title` heading is stripped from the rendered page to avoid duplicating the site title. Set to `false` to disable this fallback. |
 | `allowedAssets` | `string[]` | *(see [Assets & Public Folder](/docs/assets))* | File extensions to copy from `docs/` and `changelog/` to output |
+
+The build rejects a `docsPath`, `apiPath`, or `changelogPath` value that contains a `..` segment. The build accepts a `.` segment and removes that segment from the value.

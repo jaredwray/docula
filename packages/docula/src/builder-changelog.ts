@@ -1,9 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { Ecto } from "ecto";
-import type { Hashery } from "hashery";
 import { Writr, type WritrOptions } from "writr";
-import { hashFile } from "./builder-cache.js";
 import { resolveJsonLd, resolveOpenGraphData } from "./builder-seo.js";
 import {
 	assertInsideOutput,
@@ -26,10 +24,6 @@ const writrOptions: WritrOptions = {
 export function getChangelogEntries(
 	changelogPath: string,
 	options: DoculaOptions,
-	hash: Hashery,
-	cachedEntries?: Map<string, DoculaChangelogEntry>,
-	previousHashes?: Record<string, string>,
-	currentHashes?: Record<string, string>,
 ): DoculaChangelogEntry[] {
 	const entries: DoculaChangelogEntry[] = [];
 	if (!fs.existsSync(changelogPath)) {
@@ -47,22 +41,6 @@ export function getChangelogEntries(
 			(file.endsWith(".md") || file.endsWith(".mdx")) &&
 			isConfinedRegularFile(filePath, changelogPath)
 		) {
-			// Re-parse on a cache hit so cached slug and HTML fields stay unused.
-			if (cachedEntries && previousHashes && currentHashes) {
-				const slug = path.basename(file, path.extname(file));
-				/* v8 ignore next -- @preserve */
-				const entryHash = currentHashes[file] ?? hashFile(hash, filePath);
-				const prevHash = previousHashes[file];
-				const cached = cachedEntries.get(slug);
-				if (cached && prevHash === entryHash) {
-					const entry = parseChangelogEntry(filePath, options);
-					if (!entry.draft) {
-						entries.push(entry);
-					}
-					continue;
-				}
-			}
-
 			const entry = parseChangelogEntry(filePath, options);
 			if (entry.draft) {
 				continue;

@@ -15,7 +15,6 @@ import {
 	hashSourceFiles,
 	hashTemplateDirectory,
 	loadBuildManifest,
-	loadCachedChangelog,
 	recordsEqual,
 	saveBuildManifest,
 } from "../src/builder-cache.js";
@@ -324,7 +323,6 @@ describe("DoculaBuilder", () => {
 			const result = mergeTemplateOverrides(
 				options,
 				builder.console,
-				testHash,
 				"templates/modern",
 				options.sitePath,
 				"modern",
@@ -340,7 +338,6 @@ describe("DoculaBuilder", () => {
 			const result = mergeTemplateOverrides(
 				options,
 				builder.console,
-				testHash,
 				"test/fixtures/template-example",
 				options.sitePath,
 				"modern",
@@ -356,7 +353,6 @@ describe("DoculaBuilder", () => {
 			const result = mergeTemplateOverrides(
 				options,
 				builder.console,
-				testHash,
 				"templates/modern",
 				options.sitePath,
 				"../../../../etc",
@@ -388,7 +384,6 @@ describe("DoculaBuilder", () => {
 				const result = mergeTemplateOverrides(
 					options,
 					builder.console,
-					testHash,
 					"templates/modern",
 					sitePath,
 					"modern",
@@ -480,7 +475,6 @@ describe("DoculaBuilder", () => {
 				mergeTemplateOverrides(
 					options,
 					builder.console,
-					testHash,
 					"templates/modern",
 					sitePath,
 					"modern",
@@ -498,7 +492,6 @@ describe("DoculaBuilder", () => {
 				mergeTemplateOverrides(
 					options,
 					builder.console,
-					testHash,
 					"templates/modern",
 					sitePath,
 					"modern",
@@ -510,11 +503,11 @@ describe("DoculaBuilder", () => {
 				);
 				expect(cachedFooter).toBe("<footer>Second</footer>");
 				expect(
-					messages.some((m) => m.includes("Updating template overrides")),
+					messages.some((m) => m.includes("Applying template overrides")),
 				).toBe(true);
 				expect(
 					messages.some((m) =>
-						m.includes("Template override changed: includes/footer.hbs"),
+						m.includes("Template override: includes/footer.hbs"),
 					),
 				).toBe(true);
 			} finally {
@@ -523,7 +516,7 @@ describe("DoculaBuilder", () => {
 			}
 		});
 
-		it("should reuse cache when override files have not changed", () => {
+		it("should rebuild the merged template when override files have not changed", () => {
 			const sitePath = makeTempDir("override-reuse-cache-test");
 			const overrideDir = `${sitePath}/templates/modern/includes`;
 			const cachePath = `${sitePath}/.cache/templates/modern`;
@@ -546,7 +539,6 @@ describe("DoculaBuilder", () => {
 				mergeTemplateOverrides(
 					options,
 					builder.console,
-					testHash,
 					"templates/modern",
 					sitePath,
 					"modern",
@@ -558,7 +550,6 @@ describe("DoculaBuilder", () => {
 				const result = mergeTemplateOverrides(
 					options,
 					builder.console,
-					testHash,
 					"templates/modern",
 					sitePath,
 					"modern",
@@ -566,11 +557,11 @@ describe("DoculaBuilder", () => {
 
 				expect(result).toBe(cachePath);
 				expect(
-					messages.some((m) => m.includes("Using cached template overrides")),
+					messages.some((m) => m.includes("Applying template overrides")),
 				).toBe(true);
 				expect(
-					messages.some((m) => m.includes("Applying template overrides")),
-				).toBe(false);
+					fs.readFileSync(`${cachePath}/includes/footer.hbs`, "utf8"),
+				).toBe("<footer>Cached</footer>");
 			} finally {
 				console.log = consoleLog;
 				fs.rmSync(sitePath, { recursive: true, force: true });
@@ -597,7 +588,6 @@ describe("DoculaBuilder", () => {
 				mergeTemplateOverrides(
 					options,
 					builder.console,
-					testHash,
 					"templates/modern",
 					sitePath,
 					"modern",
@@ -616,23 +606,20 @@ describe("DoculaBuilder", () => {
 				mergeTemplateOverrides(
 					options,
 					builder.console,
-					testHash,
 					"templates/modern",
 					sitePath,
 					"modern",
 				);
 
 				expect(
-					messages.some((m) => m.includes("Using cached template overrides")),
-				).toBe(false);
-				expect(
-					messages.some((m) => m.includes("Updating template overrides")),
+					messages.some((m) => m.includes("Applying template overrides")),
 				).toBe(true);
 				expect(
-					messages.some((m) =>
-						m.includes("Template override removed: includes/header.hbs"),
+					fs.readFileSync(
+						`${sitePath}/.cache/templates/modern/includes/header.hbs`,
+						"utf8",
 					),
-				).toBe(true);
+				).not.toBe("<header>B</header>");
 			} finally {
 				console.log = consoleLog;
 				fs.rmSync(sitePath, { recursive: true, force: true });
@@ -659,7 +646,6 @@ describe("DoculaBuilder", () => {
 				mergeTemplateOverrides(
 					options,
 					builder.console,
-					testHash,
 					"templates/modern",
 					sitePath,
 					"modern",
@@ -678,32 +664,17 @@ describe("DoculaBuilder", () => {
 				mergeTemplateOverrides(
 					options,
 					builder.console,
-					testHash,
 					"templates/modern",
 					sitePath,
 					"modern",
 				);
 
 				expect(
-					messages.some((m) => m.includes("Using cached template overrides")),
-				).toBe(false);
-
-				// Now delete the manifest entirely
-				fs.unlinkSync(`${cachePath}/.manifest.json`);
-				messages.length = 0;
-
-				mergeTemplateOverrides(
-					options,
-					builder.console,
-					testHash,
-					"templates/modern",
-					sitePath,
-					"modern",
-				);
-
+					messages.some((m) => m.includes("Applying template overrides")),
+				).toBe(true);
 				expect(
-					messages.some((m) => m.includes("Using cached template overrides")),
-				).toBe(false);
+					fs.readFileSync(`${cachePath}/includes/footer.hbs`, "utf8"),
+				).toBe("<footer>X</footer>");
 			} finally {
 				console.log = consoleLog;
 				fs.rmSync(sitePath, { recursive: true, force: true });
@@ -734,16 +705,10 @@ describe("DoculaBuilder", () => {
 				mergeTemplateOverrides(
 					options,
 					builder.console,
-					testHash,
 					"templates/modern",
 					sitePath,
 					"modern",
 				);
-
-				// Record mtime of unchanged file
-				const headerMtime = fs.statSync(
-					`${cachePath}/includes/header.hbs`,
-				).mtimeMs;
 
 				// Only change footer
 				fs.writeFileSync(
@@ -753,38 +718,20 @@ describe("DoculaBuilder", () => {
 
 				messages.length = 0;
 
-				// Second merge — should only update footer
 				mergeTemplateOverrides(
 					options,
 					builder.console,
-					testHash,
 					"templates/modern",
 					sitePath,
 					"modern",
 				);
 
-				// Footer should be updated
-				const cachedFooter = fs.readFileSync(
-					`${cachePath}/includes/footer.hbs`,
-					"utf8",
-				);
-				expect(cachedFooter).toBe("<footer>Updated</footer>");
-
-				// Header mtime should be unchanged (not re-copied)
-				const headerMtimeAfter = fs.statSync(
-					`${cachePath}/includes/header.hbs`,
-				).mtimeMs;
-				expect(headerMtimeAfter).toBe(headerMtime);
-
-				// Only footer should be reported as changed
 				expect(
-					messages.some((m) =>
-						m.includes("Template override changed: includes/footer.hbs"),
-					),
-				).toBe(true);
-				expect(messages.some((m) => m.includes("includes/header.hbs"))).toBe(
-					false,
-				);
+					fs.readFileSync(`${cachePath}/includes/footer.hbs`, "utf8"),
+				).toBe("<footer>Updated</footer>");
+				expect(
+					fs.readFileSync(`${cachePath}/includes/header.hbs`, "utf8"),
+				).toBe("<header>B</header>");
 			} finally {
 				console.log = consoleLog;
 				fs.rmSync(sitePath, { recursive: true, force: true });
@@ -811,7 +758,6 @@ describe("DoculaBuilder", () => {
 				mergeTemplateOverrides(
 					options,
 					builder.console,
-					testHash,
 					"templates/modern",
 					sitePath,
 					"modern",
@@ -851,7 +797,6 @@ describe("DoculaBuilder", () => {
 				mergeTemplateOverrides(
 					options,
 					builder.console,
-					testHash,
 					"templates/modern",
 					sitePath,
 					"modern",
@@ -890,7 +835,6 @@ describe("DoculaBuilder", () => {
 				mergeTemplateOverrides(
 					options,
 					builder.console,
-					testHash,
 					"templates/modern",
 					sitePath,
 					"modern",
@@ -924,7 +868,6 @@ describe("DoculaBuilder", () => {
 				mergeTemplateOverrides(
 					options,
 					builder.console,
-					testHash,
 					"templates/modern",
 					sitePath,
 					"modern",
@@ -954,7 +897,6 @@ describe("DoculaBuilder", () => {
 				mergeTemplateOverrides(
 					options,
 					builder.console,
-					testHash,
 					"templates/modern",
 					sitePath,
 					"modern",
@@ -993,7 +935,6 @@ describe("DoculaBuilder", () => {
 				mergeTemplateOverrides(
 					options,
 					builder.console,
-					testHash,
 					"templates/modern",
 					sitePath,
 					"modern",
@@ -1015,18 +956,17 @@ describe("DoculaBuilder", () => {
 				mergeTemplateOverrides(
 					options,
 					builder.console,
-					testHash,
 					"templates/modern",
 					sitePath,
 					"modern",
 				);
 
 				expect(
-					messages.some((m) => m.includes("Updating template overrides")),
+					messages.some((m) => m.includes("Applying template overrides")),
 				).toBe(true);
 				expect(
 					messages.some((m) =>
-						m.includes("Template override added: includes/sidebar.hbs"),
+						m.includes("Template override: includes/sidebar.hbs"),
 					),
 				).toBe(true);
 
@@ -1063,7 +1003,6 @@ describe("DoculaBuilder", () => {
 				mergeTemplateOverrides(
 					options,
 					builder.console,
-					testHash,
 					"templates/modern",
 					sitePath,
 					"modern",
@@ -1085,20 +1024,10 @@ describe("DoculaBuilder", () => {
 				mergeTemplateOverrides(
 					options,
 					builder.console,
-					testHash,
 					"templates/modern",
 					sitePath,
 					"modern",
 				);
-
-				expect(
-					messages.some((m) => m.includes("Updating template overrides")),
-				).toBe(true);
-				expect(
-					messages.some((m) =>
-						m.includes("Template override removed: custom-widget.hbs"),
-					),
-				).toBe(true);
 
 				// The file should be gone from the cache since it has no original
 				expect(fs.existsSync(`${cachePath}/custom-widget.hbs`)).toBe(false);
@@ -1142,8 +1071,7 @@ describe("DoculaBuilder", () => {
 				expect(manifest.docs).toBeDefined();
 				expect(manifest.assets).toBeDefined();
 
-				// Should also write cached documents
-				expect(fs.existsSync(`${sitePath}/.cache/build/documents.json`)).toBe(
+				expect(fs.existsSync(`${sitePath}/.cache/build/manifest.json`)).toBe(
 					true,
 				);
 			} finally {
@@ -1323,11 +1251,7 @@ describe("DoculaBuilder", () => {
 				// Verify the new document exists in output
 				expect(fs.existsSync(`${output}/docs/new-doc/index.html`)).toBe(true);
 
-				// Verify cached documents file was updated
-				const cachedDocs = JSON.parse(
-					fs.readFileSync(`${sitePath}/.cache/build/documents.json`, "utf8"),
-				);
-				expect(Object.keys(cachedDocs).length).toBeGreaterThan(1);
+				expect(fs.existsSync(`${output}/docs/new-doc/index.html`)).toBe(true);
 			} finally {
 				fs.rmSync(sitePath, { recursive: true, force: true });
 			}
@@ -1540,12 +1464,11 @@ describe("DoculaBuilder", () => {
 				// First build
 				await builder.build();
 
-				// Verify changelog cache was written
-				expect(fs.existsSync(`${sitePath}/.cache/build/changelog.json`)).toBe(
+				expect(fs.existsSync(`${sitePath}/.cache/build/manifest.json`)).toBe(
 					true,
 				);
 
-				// Second build — should use cache
+				// Second build — should skip when nothing changed
 				builder.console.quiet = false;
 				const messages: string[] = [];
 				console.log = (message) => {
@@ -1561,29 +1484,6 @@ describe("DoculaBuilder", () => {
 				).toBe(true);
 			} finally {
 				console.log = consoleLog;
-				fs.rmSync(sitePath, { recursive: true, force: true });
-			}
-		});
-
-		it("should handle corrupt cached changelog gracefully", () => {
-			const sitePath = makeTempDir("diff-corrupt-changelog");
-
-			try {
-				const options = new DoculaOptions();
-				options.quiet = true;
-				options.sitePath = sitePath;
-				const _builder = new DoculaBuilder(options);
-
-				const dir = `${sitePath}/.cache/build`;
-				fs.mkdirSync(dir, { recursive: true });
-				fs.writeFileSync(`${dir}/changelog.json`, "not json");
-
-				const result = loadCachedChangelog(sitePath);
-				expect(result.size).toBe(0);
-
-				fs.unlinkSync(`${dir}/changelog.json`);
-				expect(loadCachedChangelog(sitePath).size).toBe(0);
-			} finally {
 				fs.rmSync(sitePath, { recursive: true, force: true });
 			}
 		});
@@ -1752,7 +1652,7 @@ describe("DoculaBuilder", () => {
 			options.quiet = true;
 			options.docsPath = "../../escaped-docs";
 			expect(() => builder.validateOptions(options)).toThrow(
-				"docsPath must not contain a . or .. path segment",
+				"docsPath must not contain a .. path segment",
 			);
 		});
 	});
@@ -2625,7 +2525,6 @@ describe("DoculaBuilder", () => {
 				const result = mergeTemplateOverrides(
 					options,
 					builder.console,
-					testHash,
 					"test/fixtures/template-example",
 					sitePath,
 					"modern",
@@ -2651,17 +2550,10 @@ describe("DoculaBuilder", () => {
 				mergeTemplateOverrides(
 					options,
 					builder.console,
-					testHash,
 					"test/fixtures/template-example",
 					sitePath,
 					"modern",
 				);
-
-				expect(
-					messages.some((m) =>
-						m.includes("Template override removed: includes/footer.hbs"),
-					),
-				).toBe(true);
 
 				// Original template file should be restored in cache
 				const restoredFooter = fs.readFileSync(
