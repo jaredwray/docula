@@ -6,7 +6,13 @@ import {
 	hashFile,
 	listFilesRecursive,
 } from "./builder-cache.js";
-import { isPathWithinBasePath } from "./builder-utils.js";
+import {
+	assertInsideOutput,
+	isConfinedDirectory,
+	isConfinedRegularFile,
+	isPathWithinBasePath,
+	isSafeCacheDirectory,
+} from "./builder-utils.js";
 import type { DoculaConsole } from "./console.js";
 import type { DoculaOptions } from "./options.js";
 import type { DoculaData } from "./types.js";
@@ -52,6 +58,17 @@ export function copyPublicFolder(
 	const publicPath = `${sitePath}/public`;
 
 	if (!fs.existsSync(publicPath)) {
+		return;
+	}
+
+	if (!isConfinedDirectory(publicPath, sitePath)) {
+		try {
+			if (fs.lstatSync(publicPath).isSymbolicLink()) {
+				console.warn(`Skip the symbolic link at ${publicPath}`);
+			}
+		} catch {
+			// A missing public path needs no warning.
+		}
 		return;
 	}
 
@@ -105,6 +122,7 @@ export function copyPublicDirectory(
 		}
 
 		if (stat.isDirectory()) {
+			assertInsideOutput(output, targetPath);
 			fs.mkdirSync(targetPath, { recursive: true });
 			copyPublicDirectory(
 				console,
@@ -126,6 +144,7 @@ export function copyPublicDirectory(
 				continue;
 			}
 
+			assertInsideOutput(output, targetPath);
 			fs.mkdirSync(target, { recursive: true });
 			fs.copyFileSync(sourcePath, targetPath);
 			console.fileCopied(relativePath);
@@ -144,19 +163,28 @@ export function copyDocumentSiblingAssets(
 
 	for (const document of data.documents) {
 		const sourceDir = path.dirname(document.documentPath);
+		if (
+			!isPathWithinBasePath(
+				path.resolve(sourceDir),
+				path.resolve(data.sitePath),
+			)
+		) {
+			continue;
+		}
+
 		const outputDir = `${data.output}${path.dirname(document.urlPath)}`;
+		assertInsideOutput(data.output, outputDir);
 		const availableAssets = listContentAssets(options, sourceDir);
 
 		for (const assetRelPath of availableAssets) {
 			if (document.markdown.includes(assetRelPath)) {
 				const source = path.join(sourceDir, assetRelPath);
-				// Skip symbolic links to prevent copying sensitive files
-				/* v8 ignore next 3 -- @preserve */
-				if (fs.lstatSync(source).isSymbolicLink()) {
+				if (!isConfinedRegularFile(source, data.sitePath)) {
 					continue;
 				}
 
 				const target = path.join(outputDir, assetRelPath);
+				assertInsideOutput(data.output, target);
 				fs.mkdirSync(path.dirname(target), { recursive: true });
 				fs.copyFileSync(source, target);
 			}
@@ -220,6 +248,7 @@ export function copyDirectoryWithHashing(
 	prefix: string,
 	previousAssets: Record<string, string>,
 	currentAssets: Record<string, string>,
+	output: string,
 ): void {
 	/* v8 ignore next 3 -- @preserve */
 	if (!fs.existsSync(source)) {
@@ -245,6 +274,7 @@ export function copyDirectoryWithHashing(
 		}
 
 		if (stat.isDirectory()) {
+			assertInsideOutput(output, targetPath);
 			copyDirectoryWithHashing(
 				hash,
 				sourcePath,
@@ -252,6 +282,7 @@ export function copyDirectoryWithHashing(
 				assetKey,
 				previousAssets,
 				currentAssets,
+				output,
 			);
 		} else {
 			const fileHash = hashFile(hash, sourcePath);
@@ -260,6 +291,7 @@ export function copyDirectoryWithHashing(
 				continue;
 			}
 
+			assertInsideOutput(output, targetPath);
 			fs.mkdirSync(target, { recursive: true });
 			fs.copyFileSync(sourcePath, targetPath);
 		}
@@ -272,6 +304,10 @@ export function copyContentAssets(
 	targetPath: string,
 ): void {
 	if (!fs.existsSync(sourcePath)) {
+		return;
+	}
+
+	if (!isConfinedDirectory(sourcePath, options.sitePath)) {
 		return;
 	}
 
@@ -298,6 +334,7 @@ export function copyContentAssets(
 		} else {
 			const ext = path.extname(file).toLowerCase();
 			if (options.allowedAssets.includes(ext)) {
+				assertInsideOutput(options.output, target);
 				fs.mkdirSync(targetPath, { recursive: true });
 				fs.copyFileSync(source, target);
 			}
@@ -308,7 +345,6 @@ export function copyContentAssets(
 export function mergeTemplateOverrides(
 	options: DoculaOptions,
 	console: DoculaConsole,
-	hash: Hashery,
 	resolvedTemplatePath: string,
 	sitePath: string,
 	templateName: string,
@@ -333,67 +369,32 @@ export function mergeTemplateOverrides(
 		return resolvedTemplatePath;
 	}
 
-	const overrideFiles = listFilesRecursive(overrideDir);
-
-	// Check if we can reuse or incrementally update the existing cache
-	if (fs.existsSync(cacheDir)) {
-		const diff = getChangedOverrides(
-			hash,
-			overrideDir,
-			cacheDir,
-			overrideFiles,
-		);
-
-		if (diff) {
-			const hasChanges =
-				diff.added.length > 0 ||
-				diff.changed.length > 0 ||
-				diff.removed.length > 0;
-
-			if (!hasChanges) {
-				console.step("Using cached template overrides...");
-				return cacheDir;
-			}
-
-			// Apply incremental updates
-			console.step("Updating template overrides...");
-
-			for (const file of diff.added) {
-				console.info(`Template override added: ${file}`);
-				const targetFilePath = path.join(cacheDir, file);
-				fs.mkdirSync(path.dirname(targetFilePath), { recursive: true });
-				fs.copyFileSync(path.join(overrideDir, file), targetFilePath);
-			}
-
-			for (const file of diff.changed) {
-				console.info(`Template override changed: ${file}`);
-				const targetFilePath = path.join(cacheDir, file);
-				fs.mkdirSync(path.dirname(targetFilePath), { recursive: true });
-				fs.copyFileSync(path.join(overrideDir, file), targetFilePath);
-			}
-
-			for (const file of diff.removed) {
-				console.info(`Template override removed: ${file}`);
-				const cachedPath = path.join(cacheDir, file);
-				// Restore original template file if it exists
-				const originalPath = path.join(resolvedTemplatePath, file);
-				/* v8 ignore next 4 -- @preserve */
-				if (fs.existsSync(originalPath)) {
-					fs.copyFileSync(originalPath, cachedPath);
-				} else if (fs.existsSync(cachedPath)) {
-					fs.unlinkSync(cachedPath);
-				}
-			}
-
-			// Update manifest with current hashes
-			const manifestPath = path.join(cacheDir, ".manifest.json");
-			fs.writeFileSync(manifestPath, JSON.stringify(diff.currentHashes));
-
-			return cacheDir;
-		}
+	const templatesDir = path.join(sitePath, "templates");
+	if (!isConfinedDirectory(templatesDir, sitePath)) {
+		return resolvedTemplatePath;
 	}
 
-	// Full rebuild: no cache or corrupt manifest
+	if (!isConfinedDirectory(overrideDir, sitePath)) {
+		console.warn(`Skip the symbolic link at ${overrideDir}`);
+		return resolvedTemplatePath;
+	}
+
+	const cacheRoot = path.join(sitePath, ".cache");
+	if (!isSafeCacheDirectory(sitePath, cacheRoot)) {
+		return resolvedTemplatePath;
+	}
+
+	const cacheTemplatesDir = path.join(sitePath, ".cache", "templates");
+	if (!isSafeCacheDirectory(sitePath, cacheTemplatesDir)) {
+		return resolvedTemplatePath;
+	}
+
+	if (!isSafeCacheDirectory(sitePath, cacheDir)) {
+		return resolvedTemplatePath;
+	}
+
+	const overrideFiles = listFilesRecursive(overrideDir);
+
 	/* v8 ignore next 5 -- @preserve */
 	if (overrideFiles.length > 0) {
 		console.step("Applying template overrides...");
@@ -402,86 +403,15 @@ export function mergeTemplateOverrides(
 		}
 	}
 
-	// Ensure .cache is in .gitignore before first creation
 	ensureCacheInGitignore(options, console, sitePath);
 
-	// Create cache directory and merge templates
 	if (fs.existsSync(cacheDir)) {
 		fs.rmSync(cacheDir, { recursive: true, force: true });
 	}
 
 	fs.mkdirSync(cacheDir, { recursive: true });
-
-	// Copy built-in template first
 	copyDirectory(resolvedTemplatePath, cacheDir);
-
-	// Overlay user overrides on top
 	copyDirectory(overrideDir, cacheDir);
 
-	// Write manifest with content hashes
-	const currentHashes: Record<string, string> = {};
-	for (const file of overrideFiles) {
-		currentHashes[file] = hashFile(hash, path.join(overrideDir, file));
-	}
-
-	const manifestPath = path.join(cacheDir, ".manifest.json");
-	fs.writeFileSync(manifestPath, JSON.stringify(currentHashes));
-
 	return cacheDir;
-}
-
-export function getChangedOverrides(
-	hash: Hashery,
-	overrideDir: string,
-	cacheDir: string,
-	overrideFiles: string[],
-):
-	| {
-			added: string[];
-			changed: string[];
-			removed: string[];
-			currentHashes: Record<string, string>;
-	  }
-	| undefined {
-	const manifestPath = path.join(cacheDir, ".manifest.json");
-	if (!fs.existsSync(manifestPath)) {
-		return undefined;
-	}
-
-	let previousHashes: Record<string, string>;
-	try {
-		previousHashes = JSON.parse(
-			fs.readFileSync(manifestPath, "utf8"),
-		) as Record<string, string>;
-	} catch {
-		return undefined;
-	}
-
-	// Compute current hashes
-	const currentHashes: Record<string, string> = {};
-	for (const file of overrideFiles) {
-		currentHashes[file] = hashFile(hash, path.join(overrideDir, file));
-	}
-
-	const added: string[] = [];
-	const changed: string[] = [];
-	const removed: string[] = [];
-
-	// Find added and changed files
-	for (const file of overrideFiles) {
-		if (!(file in previousHashes)) {
-			added.push(file);
-		} else if (currentHashes[file] !== previousHashes[file]) {
-			changed.push(file);
-		}
-	}
-
-	// Find removed files
-	for (const file of Object.keys(previousHashes)) {
-		if (!overrideFiles.includes(file)) {
-			removed.push(file);
-		}
-	}
-
-	return { added, changed, removed, currentHashes };
 }

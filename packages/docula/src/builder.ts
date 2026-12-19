@@ -27,12 +27,8 @@ import {
 	hashSourceFiles,
 	hashTemplateDirectory,
 	loadBuildManifest,
-	loadCachedChangelog,
-	loadCachedDocuments,
 	recordsEqual,
 	saveBuildManifest,
-	saveCachedChangelog,
-	saveCachedDocuments,
 } from "./builder-cache.js";
 import {
 	buildChangelogEntryPages as _buildChangelogEntryPages,
@@ -70,8 +66,12 @@ import {
 	resolveOpenGraphData as _resolveOpenGraphData,
 } from "./builder-seo.js";
 import {
+	assertInsideOutput,
+	assertSafeOutputRoot,
 	buildGtmEnvironmentParams,
 	buildUrlPath,
+	hasUnsafePathSegment,
+	isConfinedRegularFile,
 	isRemoteUrl,
 } from "./builder-utils.js";
 import { DoculaConsole } from "./console.js";
@@ -157,12 +157,12 @@ export class DoculaBuilder {
 
 		// Validate the options
 		this.validateOptions(this.options);
+		assertSafeOutputRoot(this.options.sitePath, this.options.output);
 
 		// Resolve the template path from options and apply any local overrides
 		const resolvedTemplatePath = mergeTemplateOverrides(
 			this._options,
 			this._console,
-			this._hash,
 			resolveTemplatePath(this.options.templatePath, this.options.template),
 			this.options.sitePath,
 			this.options.template,
@@ -215,16 +215,9 @@ export class DoculaBuilder {
 			}
 		}
 
-		// Load cached parsed objects if manifest is valid
-		const cachedDocs = validManifest
-			? loadCachedDocuments(this.options.sitePath)
-			: new Map<string, DoculaDocument>();
-		const cachedChangelog = validManifest
-			? loadCachedChangelog(this.options.sitePath)
-			: new Map<string, DoculaChangelogEntry>();
-
 		// Ensure sitePath exists before any operations that depend on it
 		await fs.promises.mkdir(this.options.sitePath, { recursive: true });
+		this.warnSkippedSymbolicLinks();
 
 		// Resolve project root README.md for the home page when not already
 		// present in the site path. The README is rendered in place without
@@ -232,7 +225,10 @@ export class DoculaBuilder {
 		const autoReadmeResult = await this.autoReadme();
 		const siteReadmeExists =
 			!autoReadmeResult &&
-			fs.existsSync(path.join(this.options.sitePath, "README.md"));
+			isConfinedRegularFile(
+				path.join(this.options.sitePath, "README.md"),
+				this.options.sitePath,
+			);
 
 		// Set the site options
 		const doculaData: DoculaData = {
@@ -276,7 +272,10 @@ export class DoculaBuilder {
 		// one auto-generated from their logo.
 		const faviconCandidates = ["favicon.ico", "logo.svg", "logo.png"];
 		const resolvedFavicon = faviconCandidates.find((file) =>
-			fs.existsSync(path.join(this.options.sitePath, file)),
+			isConfinedRegularFile(
+				path.join(this.options.sitePath, file),
+				this.options.sitePath,
+			),
 		);
 		if (resolvedFavicon) {
 			doculaData.faviconUrl = buildUrlPath(
@@ -381,13 +380,9 @@ export class DoculaBuilder {
 		if (this.options.githubPath) {
 			doculaData.github = await this.getGithubData(this.options.githubPath);
 		}
-		// Get the documents (using cached parsed objects for unchanged files)
 		doculaData.documents = this.getDocuments(
 			`${doculaData.sitePath}/docs`,
 			doculaData,
-			cachedDocs,
-			validManifest?.docs ?? {},
-			currentDocHashes,
 		);
 		// Get the sections
 		doculaData.sections = this.getSections(
@@ -400,12 +395,7 @@ export class DoculaBuilder {
 
 		// Get file-based changelog entries
 		const changelogPath = `${doculaData.sitePath}/changelog`;
-		const fileChangelogEntries = this.getChangelogEntries(
-			changelogPath,
-			cachedChangelog,
-			validManifest?.changelog ?? {},
-			currentChangelogHashes,
-		);
+		const fileChangelogEntries = this.getChangelogEntries(changelogPath);
 
 		// Check if a changelog template exists
 		const hasChangelogTemplate =
@@ -614,6 +604,10 @@ export class DoculaBuilder {
 				currentAssetHashes,
 			)
 		) {
+			assertInsideOutput(
+				this.options.output,
+				`${this.options.output}/favicon.ico`,
+			);
 			await fs.promises.copyFile(
 				`${siteRelativePath}/favicon.ico`,
 				`${this.options.output}/favicon.ico`,
@@ -632,6 +626,10 @@ export class DoculaBuilder {
 				currentAssetHashes,
 			)
 		) {
+			assertInsideOutput(
+				this.options.output,
+				`${this.options.output}/logo.svg`,
+			);
 			await fs.promises.copyFile(
 				`${siteRelativePath}/logo.svg`,
 				`${this.options.output}/logo.svg`,
@@ -651,6 +649,10 @@ export class DoculaBuilder {
 				currentAssetHashes,
 			)
 		) {
+			assertInsideOutput(
+				this.options.output,
+				path.join(this.options.output, "logo.png"),
+			);
 			await fs.promises.copyFile(
 				path.join(siteRelativePath, "logo.png"),
 				path.join(this.options.output, "logo.png"),
@@ -669,6 +671,10 @@ export class DoculaBuilder {
 				currentAssetHashes,
 			)
 		) {
+			assertInsideOutput(
+				this.options.output,
+				`${this.options.output}/logo_horizontal.png`,
+			);
 			await fs.promises.copyFile(
 				`${siteRelativePath}/logo_horizontal.png`,
 				`${this.options.output}/logo_horizontal.png`,
@@ -686,6 +692,7 @@ export class DoculaBuilder {
 				"css",
 				previousAssets,
 				currentAssetHashes,
+				this.options.output,
 			);
 			this._console.fileCopied("css/");
 		}
@@ -700,6 +707,7 @@ export class DoculaBuilder {
 				"js",
 				previousAssets,
 				currentAssetHashes,
+				this.options.output,
 			);
 			this._console.fileCopied("js/");
 		}
@@ -715,6 +723,10 @@ export class DoculaBuilder {
 				currentAssetHashes,
 			)
 		) {
+			assertInsideOutput(
+				this.options.output,
+				`${this.options.output}/css/variables.css`,
+			);
 			await fs.promises.copyFile(
 				`${siteRelativePath}/variables.css`,
 				`${this.options.output}/css/variables.css`,
@@ -724,7 +736,7 @@ export class DoculaBuilder {
 
 		// Record swagger.json hash(es) for change detection
 		const swaggerPath = `${siteRelativePath}/api/swagger.json`;
-		if (fs.existsSync(swaggerPath)) {
+		if (isConfinedRegularFile(swaggerPath, siteRelativePath)) {
 			currentAssetHashes["api/swagger.json"] = hashFile(
 				this._hash,
 				swaggerPath,
@@ -741,7 +753,7 @@ export class DoculaBuilder {
 				for (const entry of apiEntries) {
 					if (entry.isDirectory()) {
 						const subSwaggerPath = `${apiDirPath}/${entry.name}/swagger.json`;
-						if (fs.existsSync(subSwaggerPath)) {
+						if (isConfinedRegularFile(subSwaggerPath, siteRelativePath)) {
 							const hashKey = `api/${entry.name}/swagger.json`;
 							currentAssetHashes[hashKey] = hashFile(
 								this._hash,
@@ -766,10 +778,12 @@ export class DoculaBuilder {
 		);
 
 		// Copy non-markdown assets from changelog/ to output
+		const changelogOutput = `${this.options.output}/${this.options.changelogPath}`;
+		assertInsideOutput(this.options.output, changelogOutput);
 		copyContentAssets(
 			this._options,
 			`${doculaData.sitePath}/changelog`,
-			`${this.options.output}/${this.options.changelogPath}`,
+			changelogOutput,
 		);
 
 		// Copy assets from each document's source directory into its output directory
@@ -801,16 +815,74 @@ export class DoculaBuilder {
 		};
 		saveBuildManifest(this.options.sitePath, newManifest);
 
-		// Save cached parsed objects
-		/* v8 ignore next -- @preserve */
-		saveCachedDocuments(this.options.sitePath, doculaData.documents ?? []);
-		saveCachedChangelog(this.options.sitePath, fileChangelogEntries);
-
 		const endTime = Date.now();
 
 		const executionTime = endTime - startTime;
 
 		this._console.success(`Build completed in ${executionTime}ms`);
+	}
+
+	private warnSkippedSymbolicLinks(): void {
+		const sitePath = this.options.sitePath;
+		const namedPaths = [
+			"README.md",
+			"announcement.md",
+			"favicon.ico",
+			"logo.svg",
+			"logo.png",
+			"logo_horizontal.png",
+			"variables.css",
+			"robots.txt",
+			"llms.txt",
+			"llms-full.txt",
+			"docs",
+			"changelog",
+			"templates",
+			".cache",
+			".gitignore",
+			path.join("api", "swagger.json"),
+		];
+
+		for (const name of namedPaths) {
+			this.warnIfSymbolicLink(path.join(sitePath, name));
+		}
+
+		this.warnSymbolicLinksInTree(path.join(sitePath, "docs"));
+		this.warnSymbolicLinksInTree(path.join(sitePath, "changelog"));
+	}
+
+	private warnIfSymbolicLink(filePath: string): void {
+		try {
+			if (fs.lstatSync(filePath).isSymbolicLink()) {
+				this._console.warn(`Skip the symbolic link at ${filePath}`);
+			}
+		} catch {
+			// A missing path needs no warning.
+		}
+	}
+
+	private warnSymbolicLinksInTree(dirPath: string): void {
+		let entries: fs.Dirent[];
+		try {
+			if (fs.lstatSync(dirPath).isSymbolicLink()) {
+				return;
+			}
+			entries = fs.readdirSync(dirPath, { withFileTypes: true });
+		} catch {
+			return;
+		}
+
+		for (const entry of entries) {
+			const entryPath = path.join(dirPath, entry.name);
+			if (entry.isSymbolicLink()) {
+				this._console.warn(`Skip the symbolic link at ${entryPath}`);
+				continue;
+			}
+
+			if (entry.isDirectory()) {
+				this.warnSymbolicLinksInTree(entryPath);
+			}
+		}
 	}
 
 	public validateOptions(options: DoculaOptions): void {
@@ -829,6 +901,16 @@ export class DoculaBuilder {
 		if (!options.siteUrl) {
 			throw new Error("No site url options provided");
 		}
+
+		for (const [name, value] of [
+			["docsPath", options.docsPath],
+			["apiPath", options.apiPath],
+			["changelogPath", options.changelogPath],
+		] as const) {
+			if (hasUnsafePathSegment(value)) {
+				throw new Error(`${name} must not contain a .. path segment`);
+			}
+		}
 	}
 
 	public async autoReadme(): Promise<
@@ -839,7 +921,7 @@ export class DoculaBuilder {
 		}
 
 		const siteReadmePath = path.join(this._options.sitePath, "README.md");
-		if (fs.existsSync(siteReadmePath)) {
+		if (isConfinedRegularFile(siteReadmePath, this._options.sitePath)) {
 			return undefined;
 		}
 
@@ -1032,7 +1114,7 @@ export class DoculaBuilder {
 	public async buildIndexPage(data: DoculaData): Promise<void> {
 		if (data.templates) {
 			const indexPath = `${data.output}/index.html`;
-
+			assertInsideOutput(data.output, indexPath);
 			await fs.promises.mkdir(data.output, { recursive: true });
 
 			const indexTemplate = `${data.templatePath}/${data.templates.home}`;
@@ -1075,6 +1157,7 @@ export class DoculaBuilder {
 		}
 
 		const indexPath = `${data.output}/index.html`;
+		assertInsideOutput(data.output, indexPath);
 		await fs.promises.mkdir(data.output, { recursive: true });
 
 		const documentsTemplate = `${data.templatePath}/${data.templates.docPage}`;
@@ -1115,7 +1198,12 @@ export class DoculaBuilder {
 			// duplicate the site title already present in the <title> tag.
 			const content = data.readmeContent.replace(/^\s*#\s+[^\r\n]*[\r\n]*/, "");
 			htmlReadme = await new Writr(content, writrOptions).render();
-		} else if (fs.existsSync(`${data.sitePath}/README.md`)) {
+		} else if (
+			isConfinedRegularFile(
+				path.join(data.sitePath, "README.md"),
+				data.sitePath,
+			)
+		) {
 			const readmeContent = fs.readFileSync(
 				`${data.sitePath}/README.md`,
 				"utf8",
@@ -1130,7 +1218,7 @@ export class DoculaBuilder {
 		data: DoculaData,
 	): Promise<string | undefined> {
 		const announcementPath = `${data.sitePath}/announcement.md`;
-		if (fs.existsSync(announcementPath)) {
+		if (isConfinedRegularFile(announcementPath, data.sitePath)) {
 			const announcementContent = fs.readFileSync(announcementPath, "utf8");
 			return new Writr(announcementContent, writrOptions).render();
 		}
@@ -1145,15 +1233,19 @@ export class DoculaBuilder {
 			const docsOutputDir = resolvedDocsPath
 				? `${data.output}/${resolvedDocsPath}`
 				: `${data.output}`;
+			assertInsideOutput(data.output, docsOutputDir);
 			await fs.promises.mkdir(docsOutputDir, { recursive: true });
 			data.sidebarItems = this.generateSidebarItems(data);
 
 			const promises = data.documents.map(async (document) => {
 				const folder = document.urlPath.split("/").slice(0, -1).join("/");
-				await fs.promises.mkdir(`${data.output}/${folder}`, {
+				const folderPath = `${data.output}/${folder}`;
+				assertInsideOutput(data.output, folderPath);
+				await fs.promises.mkdir(folderPath, {
 					recursive: true,
 				});
 				const slug = `${data.output}${document.urlPath}`;
+				assertInsideOutput(data.output, slug);
 				let editPageDocUrl: string | undefined;
 				if (data.editPageUrl) {
 					const docsRoot = path.join(data.sitePath, "docs");
@@ -1200,20 +1292,8 @@ export class DoculaBuilder {
 		return _buildApiHomePage(this._ecto, data);
 	}
 
-	public getChangelogEntries(
-		changelogPath: string,
-		cachedEntries?: Map<string, DoculaChangelogEntry>,
-		previousHashes?: Record<string, string>,
-		currentHashes?: Record<string, string>,
-	): DoculaChangelogEntry[] {
-		return _getChangelogEntries(
-			changelogPath,
-			this._options,
-			this._hash,
-			cachedEntries,
-			previousHashes,
-			currentHashes,
-		);
+	public getChangelogEntries(changelogPath: string): DoculaChangelogEntry[] {
+		return _getChangelogEntries(changelogPath, this._options);
 	}
 
 	public parseChangelogEntry(filePath: string): DoculaChangelogEntry {
@@ -1257,37 +1337,15 @@ export class DoculaBuilder {
 	public getDocuments(
 		sitePath: string,
 		doculaData: DoculaData,
-		cachedDocs?: Map<string, DoculaDocument>,
-		previousDocHashes?: Record<string, string>,
-		currentDocHashes?: Record<string, string>,
 	): DoculaDocument[] {
-		return _getDocuments(
-			sitePath,
-			doculaData,
-			this._options,
-			this._hash,
-			cachedDocs,
-			previousDocHashes,
-			currentDocHashes,
-		);
+		return _getDocuments(sitePath, doculaData, this._options);
 	}
 
 	public getDocumentInDirectory(
 		sitePath: string,
 		docsRootPath: string,
-		cachedDocs?: Map<string, DoculaDocument>,
-		previousDocHashes?: Record<string, string>,
-		currentDocHashes?: Record<string, string>,
 	): DoculaDocument[] {
-		return _getDocumentInDirectory(
-			sitePath,
-			docsRootPath,
-			this._options,
-			this._hash,
-			cachedDocs,
-			previousDocHashes,
-			currentDocHashes,
-		);
+		return _getDocumentInDirectory(sitePath, docsRootPath, this._options);
 	}
 
 	public getSections(

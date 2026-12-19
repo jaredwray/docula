@@ -115,6 +115,20 @@ describe("safe-fetch — isPrivateIp (IPv6, including v4-wrapping forms)", () =>
 		expect(isPrivateIp("::ff")).toBe(true);
 	});
 
+	it("blocks IPv6 site-local and other special-use ranges", () => {
+		const blocked = [
+			"fec0::1",
+			"feff::1",
+			"2001:10::1",
+			"2001:20::1",
+			"2001:30::1",
+			"5f00::1",
+		];
+		for (const ip of blocked) {
+			expect(isPrivateIp(ip), `expected ${ip} to be blocked`).toBe(true);
+		}
+	});
+
 	it("allows global-unicast IPv6 and v4-wrapping forms pointing at public v4", () => {
 		expect(isPrivateIp("2606:4700:4700::1111")).toBe(false);
 		expect(isPrivateIp("2001:4860:4860::8888")).toBe(false);
@@ -221,6 +235,11 @@ describe("safe-fetch — resolveAndValidate", () => {
 			"http://[::ffff:7f00:1]/",
 			"http://[::ffff:a9fe:a9fe]/",
 			"http://[2002:a9fe:a9fe::]/",
+			"http://[fec0::1]/openapi.json",
+			"http://[2001:10::1]/",
+			"http://[2001:20::1]/",
+			"http://[2001:30::1]/",
+			"http://[5f00::1]/",
 		]) {
 			await expect(resolveAndValidate(url, { lookup })).rejects.toThrow(
 				/non-public IP/,

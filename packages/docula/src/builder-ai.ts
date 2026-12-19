@@ -4,6 +4,11 @@ import type { LanguageModel } from "ai";
 import { white } from "colorette";
 import type { Hashery } from "hashery";
 import { Writr, type WritrMetadata, type WritrOptions } from "writr";
+import {
+	isConfinedRegularFile,
+	isSafeCacheDirectory,
+	removeSymbolicLink,
+} from "./builder-utils.js";
 import type { DoculaConsole } from "./console.js";
 import type { DoculaAIOptions } from "./options.js";
 import type { DoculaChangelogEntry, DoculaDocument } from "./types.js";
@@ -57,8 +62,14 @@ export async function createAIModel(
  * Load the AI metadata cache from disk.
  */
 export function loadAIMetadataCache(sitePath: string): AIMetadataCache {
-	const cachePath = path.join(sitePath, ".cache", "ai", "metadata.json");
-	if (!fs.existsSync(cachePath)) {
+	const cacheRoot = path.join(sitePath, ".cache");
+	const cacheDir = path.join(cacheRoot, "ai");
+	const cachePath = path.join(cacheDir, "metadata.json");
+	if (
+		!isSafeCacheDirectory(sitePath, cacheRoot) ||
+		!isSafeCacheDirectory(sitePath, cacheDir) ||
+		!isConfinedRegularFile(cachePath, sitePath)
+	) {
 		return {};
 	}
 
@@ -76,12 +87,19 @@ export function saveAIMetadataCache(
 	sitePath: string,
 	cache: AIMetadataCache,
 ): void {
-	const dir = path.join(sitePath, ".cache", "ai");
+	const cacheRoot = path.join(sitePath, ".cache");
+	const dir = path.join(cacheRoot, "ai");
+	if (
+		!isSafeCacheDirectory(sitePath, cacheRoot) ||
+		!isSafeCacheDirectory(sitePath, dir)
+	) {
+		return;
+	}
+
 	fs.mkdirSync(dir, { recursive: true });
-	fs.writeFileSync(
-		path.join(dir, "metadata.json"),
-		JSON.stringify(cache, null, 2),
-	);
+	const cachePath = path.join(dir, "metadata.json");
+	removeSymbolicLink(cachePath);
+	fs.writeFileSync(cachePath, JSON.stringify(cache, null, 2));
 }
 
 /**

@@ -1,11 +1,15 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { Ecto } from "ecto";
-import type { Hashery } from "hashery";
 import { Writr, type WritrOptions } from "writr";
-import { hashFile } from "./builder-cache.js";
 import { resolveJsonLd, resolveOpenGraphData } from "./builder-seo.js";
-import { buildAbsoluteSiteUrl, buildUrlPath } from "./builder-utils.js";
+import {
+	assertInsideOutput,
+	buildAbsoluteSiteUrl,
+	buildUrlPath,
+	isConfinedDirectory,
+	isConfinedRegularFile,
+} from "./builder-utils.js";
 import type { DoculaOptions } from "./options.js";
 import type { DoculaChangelogEntry, DoculaData } from "./types.js";
 
@@ -20,34 +24,23 @@ const writrOptions: WritrOptions = {
 export function getChangelogEntries(
 	changelogPath: string,
 	options: DoculaOptions,
-	hash: Hashery,
-	cachedEntries?: Map<string, DoculaChangelogEntry>,
-	previousHashes?: Record<string, string>,
-	currentHashes?: Record<string, string>,
 ): DoculaChangelogEntry[] {
 	const entries: DoculaChangelogEntry[] = [];
 	if (!fs.existsSync(changelogPath)) {
 		return entries;
 	}
 
+	if (!isConfinedDirectory(changelogPath, path.dirname(changelogPath))) {
+		return entries;
+	}
+
 	const files = fs.readdirSync(changelogPath);
 	for (const file of files) {
 		const filePath = `${changelogPath}/${file}`;
-		const stats = fs.statSync(filePath);
-		if (stats.isFile() && (file.endsWith(".md") || file.endsWith(".mdx"))) {
-			// Check if we can use cached parsed entry
-			if (cachedEntries && previousHashes && currentHashes) {
-				const slug = path.basename(file, path.extname(file));
-				/* v8 ignore next -- @preserve */
-				const entryHash = currentHashes[file] ?? hashFile(hash, filePath);
-				const prevHash = previousHashes[file];
-				const cached = cachedEntries.get(slug);
-				if (cached && prevHash === entryHash) {
-					entries.push(cached);
-					continue;
-				}
-			}
-
+		if (
+			(file.endsWith(".md") || file.endsWith(".mdx")) &&
+			isConfinedRegularFile(filePath, changelogPath)
+		) {
 			const entry = parseChangelogEntry(filePath, options);
 			if (entry.draft) {
 				continue;
@@ -417,6 +410,7 @@ export async function buildChangelogPage(
 
 		promises.push(
 			(async () => {
+				assertInsideOutput(data.output, indexPath);
 				await fs.promises.mkdir(outputPath, { recursive: true });
 				const content = await ecto.renderFromFile(
 					changelogTemplate,
@@ -447,6 +441,7 @@ export async function buildChangelogEntryPages(
 
 	const promises = data.changelogEntries.map(async (entry) => {
 		const entryOutputPath = `${data.output}/${data.changelogPath}/${entry.slug}`;
+		assertInsideOutput(data.output, entryOutputPath);
 		await fs.promises.mkdir(entryOutputPath, { recursive: true });
 
 		const entryPagePath = `/${data.changelogPath}/${entry.slug}/`;
@@ -463,6 +458,7 @@ export async function buildChangelogEntryPages(
 		);
 
 		const entryFilePath = `${entryOutputPath}/index.html`;
+		assertInsideOutput(data.output, entryFilePath);
 		return fs.promises.writeFile(entryFilePath, entryContent, "utf8");
 	});
 
@@ -544,10 +540,8 @@ export async function writeChangelogFeedJson(
 		items,
 	};
 
+	const feedPath = `${data.output}/${filename}`;
+	assertInsideOutput(data.output, feedPath);
 	await fs.promises.mkdir(data.output, { recursive: true });
-	await fs.promises.writeFile(
-		`${data.output}/${filename}`,
-		JSON.stringify(feed, null, 2),
-		"utf8",
-	);
+	await fs.promises.writeFile(feedPath, JSON.stringify(feed, null, 2), "utf8");
 }

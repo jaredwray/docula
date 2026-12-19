@@ -1,8 +1,10 @@
 import fs from "node:fs";
 import { Writr, type WritrOptions } from "writr";
 import {
+	assertInsideOutput,
 	buildAbsoluteSiteUrl,
 	escapeXml,
+	isConfinedRegularFile,
 	normalizePathForUrl,
 	summarizeMarkdown,
 } from "./builder-utils.js";
@@ -239,6 +241,7 @@ export async function buildSiteMapPage(
 
 	xml += "</urlset>";
 
+	assertInsideOutput(data.output, sitemapPath);
 	await fs.promises.mkdir(data.output, { recursive: true });
 
 	await fs.promises.writeFile(sitemapPath, xml, "utf8");
@@ -284,6 +287,7 @@ export async function buildFeedPage(data: DoculaData): Promise<void> {
 	xml += "</channel>";
 	xml += "</rss>";
 
+	assertInsideOutput(data.output, feedPath);
 	await fs.promises.mkdir(data.output, { recursive: true });
 	await fs.promises.writeFile(feedPath, xml, "utf8");
 }
@@ -293,9 +297,11 @@ export async function buildRobotsPage(options: DoculaOptions): Promise<void> {
 	const { output } = options;
 	const robotsPath = `${output}/robots.txt`;
 
+	assertInsideOutput(output, robotsPath);
 	await fs.promises.mkdir(output, { recursive: true });
 
-	await (fs.existsSync(`${sitePath}/robots.txt`)
-		? fs.promises.copyFile(`${sitePath}/robots.txt`, robotsPath)
+	const siteRobotsPath = `${sitePath}/robots.txt`;
+	await (isConfinedRegularFile(siteRobotsPath, sitePath)
+		? fs.promises.copyFile(siteRobotsPath, robotsPath)
 		: fs.promises.writeFile(robotsPath, "User-agent: *\nDisallow:"));
 }

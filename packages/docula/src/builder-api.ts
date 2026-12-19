@@ -5,6 +5,7 @@ import { Writr, type WritrOptions } from "writr";
 import { type ApiSpecData, parseOpenApiSpec } from "./api-parser.js";
 import { resolveJsonLd, resolveOpenGraphData } from "./builder-seo.js";
 import {
+	assertInsideOutput,
 	buildAbsoluteSiteUrl,
 	isPathWithinBasePath,
 	isRemoteUrl,
@@ -216,11 +217,10 @@ async function copySpecSourceFile(
 	// Use the safe spec resolver to validate the path (prevents traversal/symlink attacks)
 	const safeSpec = await getSafeLocalOpenApiSpecForSpec(data, specUrl);
 	if (safeSpec) {
+		const swaggerPath = `${outputDir}/swagger.json`;
+		assertInsideOutput(data.output, swaggerPath);
 		await fs.promises.mkdir(outputDir, { recursive: true });
-		await fs.promises.copyFile(
-			safeSpec.sourcePath,
-			`${outputDir}/swagger.json`,
-		);
+		await fs.promises.copyFile(safeSpec.sourcePath, swaggerPath);
 	}
 }
 
@@ -283,9 +283,11 @@ export async function buildAllApiPages(
 	}
 
 	const outputDir = `${data.output}/${data.apiPath}`;
+	const indexPath = `${outputDir}/index.html`;
+	assertInsideOutput(data.output, indexPath);
 	await fs.promises.mkdir(outputDir, { recursive: true });
 	const content = await renderCombinedApiContent(ecto, data);
-	await fs.promises.writeFile(`${outputDir}/index.html`, content, "utf8");
+	await fs.promises.writeFile(indexPath, content, "utf8");
 }
 
 export async function renderApiContent(
@@ -307,9 +309,11 @@ export async function renderApiContent(
 	// Legacy fallback: copy swagger.json to output if it exists in the site directory
 	const swaggerSource = `${data.sitePath}/api/swagger.json`;
 	const apiOutputPath = `${data.output}/${data.apiPath}`;
+	const swaggerOutputPath = `${apiOutputPath}/swagger.json`;
+	assertInsideOutput(data.output, swaggerOutputPath);
 	await fs.promises.mkdir(apiOutputPath, { recursive: true });
 	if (fs.existsSync(swaggerSource)) {
-		await fs.promises.copyFile(swaggerSource, `${apiOutputPath}/swagger.json`);
+		await fs.promises.copyFile(swaggerSource, swaggerOutputPath);
 	}
 
 	// Parse the OpenAPI spec for native rendering
@@ -369,9 +373,11 @@ export async function buildApiPage(
 	}
 
 	const apiDir = `${data.output}/${data.apiPath}`;
+	const indexPath = `${apiDir}/index.html`;
+	assertInsideOutput(data.output, indexPath);
 	await fs.promises.mkdir(apiDir, { recursive: true });
 	const apiContent = await renderApiContent(ecto, data);
-	await fs.promises.writeFile(`${apiDir}/index.html`, apiContent, "utf8");
+	await fs.promises.writeFile(indexPath, apiContent, "utf8");
 }
 
 export async function buildApiHomePage(
@@ -379,6 +385,7 @@ export async function buildApiHomePage(
 	data: DoculaData,
 ): Promise<void> {
 	const indexPath = `${data.output}/index.html`;
+	assertInsideOutput(data.output, indexPath);
 	await fs.promises.mkdir(data.output, { recursive: true });
 	const apiContent = await renderApiContent(ecto, data);
 	await fs.promises.writeFile(indexPath, apiContent, "utf8");

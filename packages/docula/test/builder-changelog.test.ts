@@ -3,11 +3,7 @@ import { CacheableNet } from "@cacheable/net";
 import { Hashery } from "hashery";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Writr } from "writr";
-import {
-	DoculaBuilder,
-	type DoculaChangelogEntry,
-	type DoculaData,
-} from "../src/builder.js";
+import { DoculaBuilder, type DoculaData } from "../src/builder.js";
 import { DoculaOptions } from "../src/options.js";
 import githubMockContributors from "./fixtures/data-mocks/github-contributors.json";
 import githubMockReleases from "./fixtures/data-mocks/github-releases.json";
@@ -174,45 +170,16 @@ describe("DoculaBuilder - Changelog", () => {
 			expect(entry.draft).toBe(false);
 		});
 
-		it("should return cached entry when hashes match", () => {
+		it("should parse a changelog entry from the source file", () => {
 			const builder = new DoculaBuilder(
 				Object.assign(new DoculaOptions(), { quiet: true }),
 			);
 			const changelogPath = "test/fixtures/changelog-site/changelog";
-			const cachedEntry: DoculaChangelogEntry = {
-				title: "Cached Feature",
-				date: "2025-01-15",
-				formattedDate: "January 15, 2025",
-				tag: "Release",
-				tagClass: "release",
-				slug: "2025-01-15-new-feature",
-				content: "cached content",
-				generatedHtml: "<p>cached content</p>",
-				preview: "cached content",
-				urlPath: "changelog/2025-01-15-new-feature.html",
-				lastModified: "2025-01-15",
-			};
-			const cachedEntries = new Map<string, DoculaChangelogEntry>();
-			cachedEntries.set("2025-01-15-new-feature", cachedEntry);
-
-			const matchingHash = "same-hash";
-			const previousHashes: Record<string, string> = {
-				"2025-01-15-new-feature.md": matchingHash,
-			};
-			const currentHashes: Record<string, string> = {
-				"2025-01-15-new-feature.md": matchingHash,
-			};
-
-			const entries = builder.getChangelogEntries(
-				changelogPath,
-				cachedEntries,
-				previousHashes,
-				currentHashes,
-			);
-
+			const entries = builder.getChangelogEntries(changelogPath);
 			const matched = entries.find((e) => e.slug === "2025-01-15-new-feature");
-			expect(matched).toBe(cachedEntry);
-			expect(matched?.title).toBe("Cached Feature");
+			expect(matched?.title).toBe("New Feature Released");
+			expect(matched?.slug).toBe("2025-01-15-new-feature");
+			expect(matched?.generatedHtml).toContain("amazing things");
 		});
 
 		it("should parse a changelog entry correctly", () => {

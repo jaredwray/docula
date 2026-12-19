@@ -1,8 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
-import type { Hashery } from "hashery";
 import { Writr, type WritrOptions } from "writr";
-import { hashFile } from "./builder-cache.js";
+import { isConfinedDirectory, isConfinedRegularFile } from "./builder-utils.js";
 import type { DoculaOptions } from "./options.js";
 import type { DoculaData, DoculaDocument, DoculaSection } from "./types.js";
 
@@ -84,23 +83,16 @@ export function getDocuments(
 	sitePath: string,
 	doculaData: DoculaData,
 	options: DoculaOptions,
-	hash: Hashery,
-	cachedDocs?: Map<string, DoculaDocument>,
-	previousDocHashes?: Record<string, string>,
-	currentDocHashes?: Record<string, string>,
 ): DoculaDocument[] {
 	let documents: DoculaDocument[] = [];
 	if (fs.existsSync(sitePath)) {
+		if (!isConfinedDirectory(sitePath, path.dirname(sitePath))) {
+			doculaData.sections = [];
+			return documents;
+		}
+
 		// Get top level documents
-		documents = getDocumentInDirectory(
-			sitePath,
-			sitePath,
-			options,
-			hash,
-			cachedDocs,
-			previousDocHashes,
-			currentDocHashes,
-		);
+		documents = getDocumentInDirectory(sitePath, sitePath, options);
 
 		// Get all sections and parse them
 		doculaData.sections = getSections(sitePath, options);
@@ -112,10 +104,6 @@ export function getDocuments(
 				sectionPath,
 				sitePath,
 				options,
-				hash,
-				cachedDocs,
-				previousDocHashes,
-				currentDocHashes,
 			);
 			documents = [...documents, ...sectionDocuments];
 		}
@@ -128,10 +116,6 @@ export function getDocumentInDirectory(
 	sitePath: string,
 	docsRootPath: string,
 	options: DoculaOptions,
-	hash: Hashery,
-	cachedDocs?: Map<string, DoculaDocument>,
-	previousDocHashes?: Record<string, string>,
-	currentDocHashes?: Record<string, string>,
 ): DoculaDocument[] {
 	const documents: DoculaDocument[] = [];
 	const documentList = fs.readdirSync(sitePath);
@@ -139,24 +123,10 @@ export function getDocumentInDirectory(
 	if (documentList.length > 0) {
 		for (const document of documentList) {
 			const documentPath = `${sitePath}/${document}`;
-			const relativeKey = path.relative(docsRootPath, documentPath);
-			const stats = fs.statSync(documentPath);
 			if (
-				stats.isFile() &&
-				(document.endsWith(".md") || document.endsWith(".mdx"))
+				(document.endsWith(".md") || document.endsWith(".mdx")) &&
+				isConfinedRegularFile(documentPath, docsRootPath)
 			) {
-				// Check if we can use cached parsed document
-				if (cachedDocs && previousDocHashes && currentDocHashes) {
-					const docHash =
-						currentDocHashes[relativeKey] ?? hashFile(hash, documentPath);
-					const prevHash = previousDocHashes[relativeKey];
-					const cached = cachedDocs.get(relativeKey);
-					if (cached && prevHash === docHash) {
-						documents.push(cached);
-						continue;
-					}
-				}
-
 				const documentData = parseDocumentData(documentPath, options);
 				documents.push(documentData);
 			}
@@ -177,13 +147,20 @@ export function getSections(
 ): DoculaSection[] {
 	const sections: DoculaSection[] = [];
 	if (fs.existsSync(sitePath)) {
+		if (!isConfinedDirectory(sitePath, path.dirname(sitePath))) {
+			return sections;
+		}
+
 		const documentList = fs.readdirSync(sitePath);
 		/* v8 ignore next -- @preserve */
 		if (documentList.length > 0) {
 			for (const document of documentList) {
 				const documentPath = `${sitePath}/${document}`;
-				const stats = fs.statSync(documentPath);
-				if (stats.isDirectory() && directoryContainsMarkdown(documentPath)) {
+				if (!isConfinedDirectory(documentPath, sitePath)) {
+					continue;
+				}
+
+				if (directoryContainsMarkdown(documentPath)) {
 					const section: DoculaSection = {
 						name: document
 							.replaceAll("-", " ")
@@ -306,8 +283,10 @@ export function directoryContainsMarkdown(dirPath: string): boolean {
 	const entries = fs.readdirSync(dirPath);
 	for (const entry of entries) {
 		const fullPath = `${dirPath}/${entry}`;
-		const stat = fs.statSync(fullPath);
-		if (stat.isFile() && (entry.endsWith(".md") || entry.endsWith(".mdx"))) {
+		if (
+			(entry.endsWith(".md") || entry.endsWith(".mdx")) &&
+			isConfinedRegularFile(fullPath, dirPath)
+		) {
 			return true;
 		}
 	}

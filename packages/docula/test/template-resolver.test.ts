@@ -90,6 +90,15 @@ describe("template-resolver", () => {
 		it("should list available templates in the error message", () => {
 			expect(() => resolveTemplatePath("", "nonexistent")).toThrow("classic");
 		});
+
+		it("should reject a template name that leaves the templates directory", () => {
+			expect(() => resolveTemplatePath("", "../src")).toThrow(
+				'Built-in template "../src" not found',
+			);
+			expect(() => resolveTemplatePath("", "modern/../../src")).toThrow(
+				'Built-in template "modern/../../src" not found',
+			);
+		});
 	});
 
 	describe("setEmbeddedTemplates", () => {
