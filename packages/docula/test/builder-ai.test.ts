@@ -119,7 +119,7 @@ describe("builder-ai", () => {
 				provider: "google",
 				apiKey: "test-key",
 			});
-			expect(result).toBeDefined();
+			expect(result).toMatchObject({ modelId: "gemini-3.5-flash-lite" });
 		});
 
 		it("should use custom model when provided", async () => {
