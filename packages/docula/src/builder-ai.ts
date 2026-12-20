@@ -39,7 +39,7 @@ export async function createAIModel(
 			case "openai": {
 				const { createOpenAI } = await import("@ai-sdk/openai");
 				return createOpenAI(ai.apiKey ? { apiKey: ai.apiKey } : {})(
-					ai.model || "gpt-4o-mini",
+					ai.model || "gpt-6-luna",
 				);
 			}
 

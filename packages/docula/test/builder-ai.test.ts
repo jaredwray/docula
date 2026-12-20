@@ -111,7 +111,7 @@ describe("builder-ai", () => {
 				provider: "openai",
 				apiKey: "test-key",
 			});
-			expect(result).toBeDefined();
+			expect(result).toMatchObject({ modelId: "gpt-6-luna" });
 		});
 
 		it("should create a Google model", async () => {
