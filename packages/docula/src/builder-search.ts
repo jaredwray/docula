@@ -1,5 +1,4 @@
-import fs from "node:fs";
-import { assertInsideOutput } from "./builder-utils.js";
+import type { DoculaOutputFile } from "./builder-output.js";
 import type { DoculaConsole } from "./console.js";
 import type { DoculaData } from "./types.js";
 
@@ -211,24 +210,23 @@ export function generateSearchRecords(data: DoculaData): SearchRecord[] {
 }
 
 /**
- * Generate the search index JSON for the build when search is enabled. The
- * file is written to the output root and consumed by the client-side search.
+ * Render the search index JSON for the build when search is enabled. The
+ * file goes to the output root and the client-side search reads it.
  */
-export async function buildSearchIndex(
+export function renderSearchIndex(
 	console: DoculaConsole,
 	data: DoculaData,
-): Promise<void> {
+): DoculaOutputFile[] {
 	if (!data.enableSearch) {
-		return;
+		return [];
 	}
 
 	console.step("Building search index...");
 
 	const records = generateSearchRecords(data);
-	const outputPath = `${data.output}/${SEARCH_INDEX_FILENAME}`;
-	assertInsideOutput(data.output, outputPath);
-	await fs.promises.mkdir(data.output, { recursive: true });
-	await fs.promises.writeFile(outputPath, JSON.stringify({ records }), "utf8");
-
 	console.fileBuilt(SEARCH_INDEX_FILENAME);
+
+	return [
+		{ path: SEARCH_INDEX_FILENAME, content: JSON.stringify({ records }) },
+	];
 }

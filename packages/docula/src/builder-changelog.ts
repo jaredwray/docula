@@ -2,9 +2,9 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Ecto } from "ecto";
 import { Writr, type WritrOptions } from "writr";
+import { type DoculaOutputFile, toOutputPath } from "./builder-output.js";
 import { resolveJsonLd, resolveOpenGraphData } from "./builder-seo.js";
 import {
-	assertInsideOutput,
 	buildAbsoluteSiteUrl,
 	buildUrlPath,
 	isConfinedDirectory,
@@ -358,13 +358,13 @@ export function getReleasesAsChangelogEntries(
 	return entries;
 }
 
-export async function buildChangelogPage(
+export async function renderChangelogPage(
 	ecto: Ecto,
 	options: DoculaOptions,
 	data: DoculaData,
-): Promise<void> {
+): Promise<DoculaOutputFile[]> {
 	if (!data.hasChangelog || !data.templates?.changelog) {
-		return;
+		return [];
 	}
 
 	/* v8 ignore next -- @preserve */
@@ -378,10 +378,10 @@ export async function buildChangelogPage(
 		const startIndex = (page - 1) * perPage;
 		const pageEntries = allEntries.slice(startIndex, startIndex + perPage);
 
-		const changelogOutputBase = `${data.output}/${data.changelogPath}`;
-		const outputPath =
-			page === 1 ? changelogOutputBase : `${changelogOutputBase}/page/${page}`;
-		const indexPath = `${outputPath}/index.html`;
+		const indexPath =
+			page === 1
+				? toOutputPath(data.changelogPath, "index.html")
+				: toOutputPath(data.changelogPath, "page", `${page}`, "index.html");
 
 		const changelogPagePath =
 			page === 1
@@ -409,89 +409,86 @@ export async function buildChangelogPage(
 		};
 
 		promises.push(
-			(async () => {
-				assertInsideOutput(data.output, indexPath);
-				await fs.promises.mkdir(outputPath, { recursive: true });
+			(async (): Promise<DoculaOutputFile> => {
 				const content = await ecto.renderFromFile(
 					changelogTemplate,
 					paginationData,
 					data.templatePath,
 				);
-				await fs.promises.writeFile(indexPath, content, "utf8");
+				return { path: indexPath, content };
 			})(),
 		);
 	}
 
-	await Promise.all(promises);
+	return Promise.all(promises);
 }
 
-export async function buildChangelogEntryPages(
+export async function renderChangelogEntryPages(
 	ecto: Ecto,
 	data: DoculaData,
-): Promise<void> {
+): Promise<DoculaOutputFile[]> {
 	if (
 		!data.hasChangelog ||
 		!data.templates?.changelogEntry ||
 		!data.changelogEntries?.length
 	) {
-		return;
+		return [];
 	}
 
 	const entryTemplate = `${data.templatePath}/${data.templates.changelogEntry}`;
 
-	const promises = data.changelogEntries.map(async (entry) => {
-		const entryOutputPath = `${data.output}/${data.changelogPath}/${entry.slug}`;
-		assertInsideOutput(data.output, entryOutputPath);
-		await fs.promises.mkdir(entryOutputPath, { recursive: true });
+	const promises = data.changelogEntries.map(
+		async (entry): Promise<DoculaOutputFile> => {
+			const entryPagePath = `/${data.changelogPath}/${entry.slug}/`;
+			const entryContent = await ecto.renderFromFile(
+				entryTemplate,
+				{
+					...data,
+					...entry,
+					entries: data.changelogEntries,
+					...resolveOpenGraphData(data, entryPagePath, entry),
+					jsonLd: resolveJsonLd("changelog-entry", data, entryPagePath, entry),
+				},
+				data.templatePath,
+			);
 
-		const entryPagePath = `/${data.changelogPath}/${entry.slug}/`;
-		const entryContent = await ecto.renderFromFile(
-			entryTemplate,
-			{
-				...data,
-				...entry,
-				entries: data.changelogEntries,
-				...resolveOpenGraphData(data, entryPagePath, entry),
-				jsonLd: resolveJsonLd("changelog-entry", data, entryPagePath, entry),
-			},
-			data.templatePath,
-		);
+			return {
+				path: toOutputPath(data.changelogPath, entry.slug, "index.html"),
+				content: entryContent,
+			};
+		},
+	);
 
-		const entryFilePath = `${entryOutputPath}/index.html`;
-		assertInsideOutput(data.output, entryFilePath);
-		return fs.promises.writeFile(entryFilePath, entryContent, "utf8");
-	});
-
-	await Promise.all(promises);
+	return Promise.all(promises);
 }
 
-export async function buildChangelogFeedJson(data: DoculaData): Promise<void> {
+export function renderChangelogFeedJson(data: DoculaData): DoculaOutputFile[] {
 	const entries = data.changelogEntries;
 	if (!entries?.length) {
-		return;
+		return [];
 	}
 
-	await writeChangelogFeedJson(data, entries, "changelog.json");
+	return [renderChangelogFeed(data, entries, "changelog.json")];
 }
 
-export async function buildChangelogLatestFeedJson(
+export function renderChangelogLatestFeedJson(
 	data: DoculaData,
 	options: DoculaOptions,
-): Promise<void> {
+): DoculaOutputFile[] {
 	const entries = data.changelogEntries;
 	if (!entries?.length) {
-		return;
+		return [];
 	}
 
 	const latestEntries = entries.slice(0, options.changelogPerPage);
-	await writeChangelogFeedJson(data, latestEntries, "changelog-latest.json");
+	return [renderChangelogFeed(data, latestEntries, "changelog-latest.json")];
 }
 
-export async function writeChangelogFeedJson(
+function renderChangelogFeed(
 	data: DoculaData,
 	entries: DoculaChangelogEntry[],
 	filename: string,
-): Promise<void> {
+): DoculaOutputFile {
 	const feedUrl = buildAbsoluteSiteUrl(
 		data.siteUrl,
 		`${data.baseUrl}/${filename}`,
@@ -540,8 +537,5 @@ export async function writeChangelogFeedJson(
 		items,
 	};
 
-	const feedPath = `${data.output}/${filename}`;
-	assertInsideOutput(data.output, feedPath);
-	await fs.promises.mkdir(data.output, { recursive: true });
-	await fs.promises.writeFile(feedPath, JSON.stringify(feed, null, 2), "utf8");
+	return { path: filename, content: JSON.stringify(feed, null, 2) };
 }

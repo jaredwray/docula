@@ -13,10 +13,10 @@ import {
 	saveAIMetadataCache,
 } from "./builder-ai.js";
 import {
-	buildAllApiPages as _buildAllApiPages,
-	buildApiHomePage as _buildApiHomePage,
-	buildApiPage as _buildApiPage,
 	renderApiContent as _renderApiContent,
+	renderAllApiPages,
+	renderApiHomePage,
+	renderApiPage,
 } from "./builder-api.js";
 import {
 	ensureCacheInGitignore,
@@ -31,15 +31,15 @@ import {
 	saveBuildManifest,
 } from "./builder-cache.js";
 import {
-	buildChangelogEntryPages as _buildChangelogEntryPages,
-	buildChangelogFeedJson as _buildChangelogFeedJson,
-	buildChangelogLatestFeedJson as _buildChangelogLatestFeedJson,
-	buildChangelogPage as _buildChangelogPage,
 	convertReleaseToChangelogEntry as _convertReleaseToChangelogEntry,
 	generateChangelogPreview as _generateChangelogPreview,
 	getChangelogEntries as _getChangelogEntries,
 	getReleasesAsChangelogEntries as _getReleasesAsChangelogEntries,
 	parseChangelogEntry as _parseChangelogEntry,
+	renderChangelogEntryPages,
+	renderChangelogFeedJson,
+	renderChangelogLatestFeedJson,
+	renderChangelogPage,
 } from "./builder-changelog.js";
 import {
 	generateSidebarItems as _generateSidebarItems,
@@ -56,14 +56,19 @@ import {
 	copyPublicFolder,
 	mergeTemplateOverrides,
 } from "./builder-files.js";
-import { buildLlmsFiles as _buildLlmsFiles } from "./builder-llm.js";
-import { buildSearchIndex as _buildSearchIndex } from "./builder-search.js";
+import { renderLlmsFiles } from "./builder-llm.js";
 import {
-	buildFeedPage as _buildFeedPage,
-	buildRobotsPage as _buildRobotsPage,
-	buildSiteMapPage as _buildSiteMapPage,
+	type DoculaOutputFile,
+	toOutputPath,
+	writeOutputFiles,
+} from "./builder-output.js";
+import { renderSearchIndex } from "./builder-search.js";
+import {
 	resolveJsonLd as _resolveJsonLd,
 	resolveOpenGraphData as _resolveOpenGraphData,
+	renderFeedPage,
+	renderRobotsPage,
+	renderSiteMapPage,
 } from "./builder-seo.js";
 import {
 	assertInsideOutput,
@@ -1060,31 +1065,37 @@ export class DoculaBuilder {
 	}
 
 	public async buildRobotsPage(options: DoculaOptions): Promise<void> {
-		return _buildRobotsPage(options);
+		await writeOutputFiles(options.output, renderRobotsPage(options));
 	}
 
 	public async buildSiteMapPage(data: DoculaData): Promise<void> {
-		return _buildSiteMapPage(data, this._options);
+		await writeOutputFiles(data.output, renderSiteMapPage(data, this._options));
 	}
 
 	public async buildFeedPage(data: DoculaData): Promise<void> {
-		return _buildFeedPage(data);
+		await writeOutputFiles(data.output, renderFeedPage(data));
 	}
 
 	public async buildChangelogFeedJson(data: DoculaData): Promise<void> {
-		return _buildChangelogFeedJson(data);
+		await writeOutputFiles(data.output, renderChangelogFeedJson(data));
 	}
 
 	public async buildChangelogLatestFeedJson(data: DoculaData): Promise<void> {
-		return _buildChangelogLatestFeedJson(data, this._options);
+		await writeOutputFiles(
+			data.output,
+			renderChangelogLatestFeedJson(data, this._options),
+		);
 	}
 
 	public async buildLlmsFiles(data: DoculaData): Promise<void> {
-		return _buildLlmsFiles(this._options, this._console, data);
+		await writeOutputFiles(
+			data.output,
+			await renderLlmsFiles(this._options, this._console, data),
+		);
 	}
 
 	public async buildSearchIndex(data: DoculaData): Promise<void> {
-		return _buildSearchIndex(this._console, data);
+		await writeOutputFiles(data.output, renderSearchIndex(this._console, data));
 	}
 
 	public resolveOpenGraphData(
@@ -1112,11 +1123,11 @@ export class DoculaBuilder {
 	}
 
 	public async buildIndexPage(data: DoculaData): Promise<void> {
-		if (data.templates) {
-			const indexPath = `${data.output}/index.html`;
-			assertInsideOutput(data.output, indexPath);
-			await fs.promises.mkdir(data.output, { recursive: true });
+		await writeOutputFiles(data.output, await this.renderIndexPage(data));
+	}
 
+	private async renderIndexPage(data: DoculaData): Promise<DoculaOutputFile[]> {
+		if (data.templates) {
 			const indexTemplate = `${data.templatePath}/${data.templates.home}`;
 
 			let content: string | undefined;
@@ -1141,13 +1152,19 @@ export class DoculaBuilder {
 				},
 				data.templatePath,
 			);
-			await fs.promises.writeFile(indexPath, indexContent, "utf8");
-		} else {
-			throw new Error("No templates found");
+			return [{ path: "index.html", content: indexContent }];
 		}
+
+		throw new Error("No templates found");
 	}
 
 	public async buildDocsHomePage(data: DoculaData): Promise<void> {
+		await writeOutputFiles(data.output, await this.renderDocsHomePage(data));
+	}
+
+	private async renderDocsHomePage(
+		data: DoculaData,
+	): Promise<DoculaOutputFile[]> {
 		if (!data.templates?.docPage) {
 			throw new Error("No docPage template found for docs home page");
 		}
@@ -1155,10 +1172,6 @@ export class DoculaBuilder {
 		if (!data.documents?.length) {
 			throw new Error("No documents found for docs home page");
 		}
-
-		const indexPath = `${data.output}/index.html`;
-		assertInsideOutput(data.output, indexPath);
-		await fs.promises.mkdir(data.output, { recursive: true });
 
 		const documentsTemplate = `${data.templatePath}/${data.templates.docPage}`;
 		const firstDocument = data.documents[0];
@@ -1188,7 +1201,7 @@ export class DoculaBuilder {
 			},
 			data.templatePath,
 		);
-		await fs.promises.writeFile(indexPath, documentContent, "utf8");
+		return [{ path: "index.html", content: documentContent }];
 	}
 
 	public async buildReadmeSection(data: DoculaData): Promise<string> {
@@ -1227,53 +1240,48 @@ export class DoculaBuilder {
 	}
 
 	public async buildDocsPages(data: DoculaData): Promise<void> {
+		await writeOutputFiles(data.output, await this.renderDocsPages(data));
+	}
+
+	private async renderDocsPages(data: DoculaData): Promise<DoculaOutputFile[]> {
 		if (data.templates && data.documents?.length) {
 			const documentsTemplate = `${data.templatePath}/${data.templates.docPage}`;
-			const resolvedDocsPath = data.docsPath;
-			const docsOutputDir = resolvedDocsPath
-				? `${data.output}/${resolvedDocsPath}`
-				: `${data.output}`;
-			assertInsideOutput(data.output, docsOutputDir);
-			await fs.promises.mkdir(docsOutputDir, { recursive: true });
 			data.sidebarItems = this.generateSidebarItems(data);
 
-			const promises = data.documents.map(async (document) => {
-				const folder = document.urlPath.split("/").slice(0, -1).join("/");
-				const folderPath = `${data.output}/${folder}`;
-				assertInsideOutput(data.output, folderPath);
-				await fs.promises.mkdir(folderPath, {
-					recursive: true,
-				});
-				const slug = `${data.output}${document.urlPath}`;
-				assertInsideOutput(data.output, slug);
-				let editPageDocUrl: string | undefined;
-				if (data.editPageUrl) {
-					const docsRoot = path.join(data.sitePath, "docs");
-					const relativeFilePath = path
-						.relative(docsRoot, document.documentPath)
-						.split(path.sep)
-						.join("/");
-					editPageDocUrl = `${data.editPageUrl}/${relativeFilePath}`;
-				}
+			const promises = data.documents.map(
+				async (document): Promise<DoculaOutputFile> => {
+					let editPageDocUrl: string | undefined;
+					if (data.editPageUrl) {
+						const docsRoot = path.join(data.sitePath, "docs");
+						const relativeFilePath = path
+							.relative(docsRoot, document.documentPath)
+							.split(path.sep)
+							.join("/");
+						editPageDocUrl = `${data.editPageUrl}/${relativeFilePath}`;
+					}
 
-				const docPageUrl = document.urlPath.replace(/\/index\.html$/, "/");
-				const documentContent = await this._ecto.renderFromFile(
-					documentsTemplate,
-					{
-						...data,
-						...document,
-						editPageDocUrl,
-						...this.resolveOpenGraphData(data, docPageUrl, document),
-						jsonLd: this.resolveJsonLd("docs", data, docPageUrl, document),
-					},
-					data.templatePath,
-				);
-				return fs.promises.writeFile(slug, documentContent, "utf8");
-			});
-			await Promise.all(promises);
-		} else {
-			throw new Error("No templates found");
+					const docPageUrl = document.urlPath.replace(/\/index\.html$/, "/");
+					const documentContent = await this._ecto.renderFromFile(
+						documentsTemplate,
+						{
+							...data,
+							...document,
+							editPageDocUrl,
+							...this.resolveOpenGraphData(data, docPageUrl, document),
+							jsonLd: this.resolveJsonLd("docs", data, docPageUrl, document),
+						},
+						data.templatePath,
+					);
+					return {
+						path: toOutputPath(document.urlPath),
+						content: documentContent,
+					};
+				},
+			);
+			return Promise.all(promises);
 		}
+
+		throw new Error("No templates found");
 	}
 
 	public async renderApiContent(data: DoculaData): Promise<string> {
@@ -1281,15 +1289,21 @@ export class DoculaBuilder {
 	}
 
 	public async buildApiPage(data: DoculaData): Promise<void> {
-		return _buildApiPage(this._ecto, data);
+		await writeOutputFiles(data.output, await renderApiPage(this._ecto, data));
 	}
 
 	public async buildAllApiPages(data: DoculaData): Promise<void> {
-		return _buildAllApiPages(this._ecto, data);
+		await writeOutputFiles(
+			data.output,
+			await renderAllApiPages(this._ecto, data),
+		);
 	}
 
 	public async buildApiHomePage(data: DoculaData): Promise<void> {
-		return _buildApiHomePage(this._ecto, data);
+		await writeOutputFiles(
+			data.output,
+			await renderApiHomePage(this._ecto, data),
+		);
 	}
 
 	public getChangelogEntries(changelogPath: string): DoculaChangelogEntry[] {
@@ -1323,11 +1337,17 @@ export class DoculaBuilder {
 	}
 
 	public async buildChangelogPage(data: DoculaData): Promise<void> {
-		return _buildChangelogPage(this._ecto, this._options, data);
+		await writeOutputFiles(
+			data.output,
+			await renderChangelogPage(this._ecto, this._options, data),
+		);
 	}
 
 	public async buildChangelogEntryPages(data: DoculaData): Promise<void> {
-		return _buildChangelogEntryPages(this._ecto, data);
+		await writeOutputFiles(
+			data.output,
+			await renderChangelogEntryPages(this._ecto, data),
+		);
 	}
 
 	public generateSidebarItems(data: DoculaData): DoculaSection[] {

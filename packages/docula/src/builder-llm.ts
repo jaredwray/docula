@@ -1,4 +1,3 @@
-import fs from "node:fs";
 import { Writr, type WritrOptions } from "writr";
 import {
 	getSafeLocalOpenApiSpec,
@@ -7,8 +6,8 @@ import {
 	resolveOpenApiSpecUrl,
 	resolveSpecUrl,
 } from "./builder-api.js";
+import type { DoculaOutputFile } from "./builder-output.js";
 import {
-	assertInsideOutput,
 	buildAbsoluteSiteUrl,
 	normalizePathForUrl,
 	toPosixPath,
@@ -22,20 +21,15 @@ const writrOptions: WritrOptions = {
 	throwOnEmptyListeners: false,
 };
 
-export async function buildLlmsFiles(
+export async function renderLlmsFiles(
 	options: DoculaOptions,
 	console: DoculaConsole,
 	data: DoculaData,
-): Promise<void> {
+): Promise<DoculaOutputFile[]> {
 	if (!options.enableLlmsTxt) {
-		return;
+		return [];
 	}
 
-	const llmsOutputPath = `${data.output}/llms.txt`;
-	const llmsFullOutputPath = `${data.output}/llms-full.txt`;
-	assertInsideOutput(data.output, llmsOutputPath);
-	assertInsideOutput(data.output, llmsFullOutputPath);
-	await fs.promises.mkdir(data.output, { recursive: true });
 	const llmsOverrideContent = await getSafeSiteOverrideFileContent(
 		data.sitePath,
 		"llms.txt",
@@ -45,27 +39,17 @@ export async function buildLlmsFiles(
 		"llms-full.txt",
 	);
 
-	if (llmsOverrideContent !== undefined) {
-		await fs.promises.writeFile(llmsOutputPath, llmsOverrideContent, "utf8");
-	} else {
-		const llmsContent = generateLlmsIndexContent(data);
-		await fs.promises.writeFile(llmsOutputPath, llmsContent, "utf8");
-	}
-
+	const llmsContent = llmsOverrideContent ?? generateLlmsIndexContent(data);
 	console.fileBuilt("llms.txt");
 
-	if (llmsFullOverrideContent !== undefined) {
-		await fs.promises.writeFile(
-			llmsFullOutputPath,
-			llmsFullOverrideContent,
-			"utf8",
-		);
-	} else {
-		const llmsFullContent = await generateLlmsFullContent(data);
-		await fs.promises.writeFile(llmsFullOutputPath, llmsFullContent, "utf8");
-	}
-
+	const llmsFullContent =
+		llmsFullOverrideContent ?? (await generateLlmsFullContent(data));
 	console.fileBuilt("llms-full.txt");
+
+	return [
+		{ path: "llms.txt", content: llmsContent },
+		{ path: "llms-full.txt", content: llmsFullContent },
+	];
 }
 
 export function generateLlmsIndexContent(data: DoculaData): string {

@@ -1,7 +1,6 @@
-import fs from "node:fs";
 import { Writr, type WritrOptions } from "writr";
+import type { DoculaOutputFile } from "./builder-output.js";
 import {
-	assertInsideOutput,
 	buildAbsoluteSiteUrl,
 	escapeXml,
 	isConfinedRegularFile,
@@ -172,11 +171,10 @@ export function resolveJsonLd(
 	return `<script type="application/ld+json">\n${JSON.stringify(schema)}\n</script>`;
 }
 
-export async function buildSiteMapPage(
+export function renderSiteMapPage(
 	data: DoculaData,
 	options: DoculaOptions,
-): Promise<void> {
-	const sitemapPath = `${data.output}/sitemap.xml`;
+): DoculaOutputFile[] {
 	const urls = [{ url: data.siteUrl }];
 
 	if (data.documents?.length) {
@@ -241,18 +239,14 @@ export async function buildSiteMapPage(
 
 	xml += "</urlset>";
 
-	assertInsideOutput(data.output, sitemapPath);
-	await fs.promises.mkdir(data.output, { recursive: true });
-
-	await fs.promises.writeFile(sitemapPath, xml, "utf8");
+	return [{ path: "sitemap.xml", content: xml }];
 }
 
-export async function buildFeedPage(data: DoculaData): Promise<void> {
+export function renderFeedPage(data: DoculaData): DoculaOutputFile[] {
 	if (!data.documents?.length) {
-		return;
+		return [];
 	}
 
-	const feedPath = `${data.output}/feed.xml`;
 	const channelLink = buildAbsoluteSiteUrl(data.siteUrl, `${data.baseUrl}/`);
 	const feedUrl = buildAbsoluteSiteUrl(
 		data.siteUrl,
@@ -287,21 +281,14 @@ export async function buildFeedPage(data: DoculaData): Promise<void> {
 	xml += "</channel>";
 	xml += "</rss>";
 
-	assertInsideOutput(data.output, feedPath);
-	await fs.promises.mkdir(data.output, { recursive: true });
-	await fs.promises.writeFile(feedPath, xml, "utf8");
+	return [{ path: "feed.xml", content: xml }];
 }
 
-export async function buildRobotsPage(options: DoculaOptions): Promise<void> {
-	const { sitePath } = options;
-	const { output } = options;
-	const robotsPath = `${output}/robots.txt`;
-
-	assertInsideOutput(output, robotsPath);
-	await fs.promises.mkdir(output, { recursive: true });
-
-	const siteRobotsPath = `${sitePath}/robots.txt`;
-	await (isConfinedRegularFile(siteRobotsPath, sitePath)
-		? fs.promises.copyFile(siteRobotsPath, robotsPath)
-		: fs.promises.writeFile(robotsPath, "User-agent: *\nDisallow:"));
+export function renderRobotsPage(options: DoculaOptions): DoculaOutputFile[] {
+	const siteRobotsPath = `${options.sitePath}/robots.txt`;
+	return [
+		isConfinedRegularFile(siteRobotsPath, options.sitePath)
+			? { path: "robots.txt", source: siteRobotsPath }
+			: { path: "robots.txt", content: "User-agent: *\nDisallow:" },
+	];
 }
