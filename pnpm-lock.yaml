@@ -216,8 +216,8 @@ importers:
         specifier: ^2.0.20
         version: 2.0.20
       ecto:
-        specifier: ^5.1.0
-        version: 5.1.0
+        specifier: ^5.1.3
+        version: 5.1.3
       hashery:
         specifier: ^3.0.1
         version: 3.0.1
@@ -1310,12 +1310,12 @@ packages:
   eastasianwidth@0.2.0:
     resolution: {integrity: sha512-I88TYZWc9XiYHRQ4/3c5rjjfgkjhLyW2luGIheGERbNQ6OY7yTybanSpDXZa8y7VUP9YmDcYa+eyq4ca7iLqWA==}
 
-  ecto@5.1.0:
-    resolution: {integrity: sha512-kGNoKHr2jL1j7doxlVVXmVQOpBgBvN2BZVxHAOHbw2NrJiyDDFNxC2/lOb/uVr9FfDrKSLBd/I6WOvWjr0m4+A==}
+  ecto@5.1.3:
+    resolution: {integrity: sha512-WENCmxwvA+mfBYN1NxZb5JY2/WwyQS7OPfI2Brxvqz8PICttv+aeDS16/TMfY/jhISZWvqgRLfD+LH4Q7NvymQ==}
     engines: {node: '>=22.18.0'}
 
-  ejs@6.0.1:
-    resolution: {integrity: sha512-UaaM14yby8U3k02ihS1Bmj5Kz2d7CCQM1scxpgs4Mhkq8F1wR2gl3+Ts4h5Ne4Mnt7M9m4Dw7jsuMr3+xO4vZA==}
+  ejs@7.0.2:
+    resolution: {integrity: sha512-LcDSEP6Oclb9sTiSyG0MpG0RuKvLDRxCOOt+2sIk+kdk1rMkFU8SRnT0qaNt5zvU0LOV1YXXOvIoZL/sKwabvw==}
     engines: {node: '>=0.12.18'}
     hasBin: true
 
@@ -1477,6 +1477,10 @@ packages:
     resolution: {integrity: sha512-jfLVt3/SEkJzW/OCSK7Bxdl+FpXYDpEE84QOU4wzKRpO7rNoafNK718Z71GPQR/ozfQmKxXS++MhbrL/eKaTow==}
     engines: {node: '>=22.18'}
 
+  hashery@3.0.6:
+    resolution: {integrity: sha512-o5cIFPKDvcNbz8gjVfiguXhjnByXuEPLT3c39hsxD59sLA/6odMTRQNT2DFskAo/i8URfwLZfnqJG1xjVCBi+Q==}
+    engines: {node: '>=22.18'}
+
   hasown@2.0.2:
     resolution: {integrity: sha512-0hJU9SCPvmMzIBdZFqNPXWa6dqh7WdH0cII9y+CyS8rG3nL48Bclra9HmKhVVUHyPWNH5Y7xDwAB7bfgSjkUMQ==}
     engines: {node: '>= 0.4'}
@@ -1540,8 +1544,24 @@ packages:
     resolution: {integrity: sha512-ZcbRytYgERoKtosiaXolUIPIWMgUCrSiWQEzFZ0kc8etD/LPgpy4/KOrtssFdK7ZXlTTyb4cob2veqj7osv8yA==}
     engines: {node: '>=22.18.0'}
 
+  hookified@3.3.0:
+    resolution: {integrity: sha512-7itCHBx6OrPuJRWo+0DpqQUg5D065a+njwbfZnjg6+Hkhvrsgbo5B9ZLRVn6EaAIzy94pqPp9YuOPPtfQsBg0Q==}
+    engines: {node: '>=22.18.0'}
+
   html-dom-parser@8.0.2:
     resolution: {integrity: sha512-UnUW0rcyfkYo9OCgeo+5Pzc4lRaifZB4h8RlGRwYIJmEz97Q3OKIYhNVXhG53jmNKWvBrq9n4ZzZIZAECnatSw==}
+
+  html-dom-parser@8.1.0:
+    resolution: {integrity: sha512-/OSpl0BnMz+6d5cwW+uTBOg0oRc9QY+AgF42NQc5UysgbwQ9ju8tMdqPiRHOLmuaHm0ig2IwGL8OJgf9S5WJSA==}
+
+  html-react-parser@6.1.12:
+    resolution: {integrity: sha512-fmOAhmIK7OvPJA2IQ6/BX0j3nzI1vB0oRYFH+u99vWr4zY0UHiRtBVWmma03D2TJ3kxD8FXbGTXYes7SHSfU3w==}
+    peerDependencies:
+      '@types/react': 0.14 || 15 || 16 || 17 || 18 || 19
+      react: 0.14 || 15 || 16 || 17 || 18 || 19
+    peerDependenciesMeta:
+      '@types/react':
+        optional: true
 
   html-react-parser@6.1.7:
     resolution: {integrity: sha512-TU3KHM2bDXHetJ7mKddkwdMiMJZdgpq2ZmbzGwVo7O4VECTbvczXKwjeA7+LNvy1iAr2/av351VvIis1OPEGfg==}
@@ -1649,6 +1669,10 @@ packages:
     resolution: {integrity: sha512-28R/k+NAjeuf7+CKlTxWZVExJGwVVLwY06DgEnOMz2gEpfNkDcD7QvyiVPT0xy0XXhU8vHsd4Ot42OOPdJG7dQ==}
     hasBin: true
 
+  js-yaml@5.6.0:
+    resolution: {integrity: sha512-fF1WnlbTX3gxmLf3gjj8qXnXFVMA1E7UcYQeUhI+FwyvAVE5kxaGqJWBIqBVyyxItIGfo3wU3xRzBJxR6iSG1g==}
+    hasBin: true
+
   json-schema@0.4.0:
     resolution: {integrity: sha512-es94M3nTIfsEPisRafak+HDLfHXnKBhV3vU5eqPcS3flIWqcxJWgXHXiey3YrpaNsanY5ei1VoYEbOzijuq9BA==}
 
@@ -1747,8 +1771,8 @@ packages:
   linkify-it@6.1.0:
     resolution: {integrity: sha512-wJ/TwpSDTLepCrQoYWYIExIKg5Zchex2Nn5yk2mFnB+6PtdkHtyLx742md9csRjjOnGkKIS/RrbY7l8D6gT9Vw==}
 
-  liquidjs@10.29.0:
-    resolution: {integrity: sha512-pCVOhs6FLAR8su3ItJ07diN26t6W5dHQRnmTMy8HPyTFuv1+oSCVJIGp5pGjfQyOZfh50KswvKtMTp6p4JEIdw==}
+  liquidjs@10.31.0:
+    resolution: {integrity: sha512-6yfvjC3XjxwKDeT/nrHXNlz2bO62RM+bHtbadf4f3o1nGkCQbBfWKh8rg1WIPfc59Te4BJOpY337GvmfaizeHA==}
     engines: {node: '>=16'}
     hasBin: true
 
@@ -2104,6 +2128,10 @@ packages:
 
   react@19.2.8:
     resolution: {integrity: sha512-PWaYA1L/q9u2u7xYQi+Y3L3Yfnie7XyLeaJICV1MGD6LprsBxcAqGjYyr0eY3p+QdsA+x/Irkt4Qif8D63+Sbw==}
+    engines: {node: '>=0.10.0'}
+
+  react@19.3.1:
+    resolution: {integrity: sha512-QNhWdt7nrgVWWQG58QuGsAR3jv3Hbe4mb4vz7w2csnHavciZJgda1CPNaldF6eVxv90ud3jUXpKlHL69gO38yw==}
     engines: {node: '>=0.10.0'}
 
   registry-auth-token@5.1.0:
@@ -2557,6 +2585,10 @@ packages:
 
   writr@6.1.5:
     resolution: {integrity: sha512-YtzHWvNo1HMmiQ5lckRYjbl7gEovJLXWrs6aUaa4m35pnHcbmbjPqWpkFyuo9aUWjVeuiDuTELBiAebKnX7RNA==}
+    engines: {node: ^22.18.0 || >=24.0.0}
+
+  writr@6.2.0:
+    resolution: {integrity: sha512-VK3Jon/q5pDShuW271zMeEE65KkiEk2Aw/Z3qW82fFvOr527Qm//WUSI8MeKsBk7jKVgaOPvz62kgT9VYXk14g==}
     engines: {node: ^22.18.0 || >=24.0.0}
 
   xdg-basedir@5.1.0:
@@ -3307,22 +3339,22 @@ snapshots:
 
   eastasianwidth@0.2.0: {}
 
-  ecto@5.1.0:
+  ecto@5.1.3:
     dependencies:
       '@jaredwray/fumanchu': 4.7.5
       cacheable: 2.5.0
-      ejs: 6.0.1
-      hookified: 3.0.3
-      liquidjs: 10.29.0
+      ejs: 7.0.2
+      hookified: 3.3.0
+      liquidjs: 10.31.0
       nunjucks: 3.2.4
       pug: 3.0.4
-      writr: 6.1.5
+      writr: 6.2.0
     transitivePeerDependencies:
       - '@types/react'
       - chokidar
       - supports-color
 
-  ejs@6.0.1: {}
+  ejs@7.0.2: {}
 
   emoji-regex@10.4.0: {}
 
@@ -3479,6 +3511,10 @@ snapshots:
     dependencies:
       hookified: 3.0.3
 
+  hashery@3.0.6:
+    dependencies:
+      hookified: 3.3.0
+
   hasown@2.0.2:
     dependencies:
       function-bind: 1.1.2
@@ -3601,10 +3637,25 @@ snapshots:
 
   hookified@3.0.3: {}
 
+  hookified@3.3.0: {}
+
   html-dom-parser@8.0.2:
     dependencies:
       domhandler: 6.0.1
       htmlparser2: 12.0.0
+
+  html-dom-parser@8.1.0:
+    dependencies:
+      domhandler: 6.0.1
+      htmlparser2: 12.0.0
+
+  html-react-parser@6.1.12(react@19.3.1):
+    dependencies:
+      domhandler: 6.0.1
+      html-dom-parser: 8.1.0
+      react: 19.3.1
+      react-property: 2.0.2
+      style-to-js: 2.0.2
 
   html-react-parser@6.1.7(react@19.2.8):
     dependencies:
@@ -3691,6 +3742,10 @@ snapshots:
     dependencies:
       argparse: 2.0.1
 
+  js-yaml@5.6.0:
+    dependencies:
+      argparse: 3.0.3
+
   json-schema@0.4.0: {}
 
   jstransformer@1.0.0:
@@ -3765,7 +3820,7 @@ snapshots:
     dependencies:
       uc.micro: 3.0.0
 
-  liquidjs@10.29.0:
+  liquidjs@10.31.0:
     dependencies:
       commander: 10.0.1
 
@@ -4442,6 +4497,8 @@ snapshots:
 
   react@19.2.8: {}
 
+  react@19.3.1: {}
+
   registry-auth-token@5.1.0:
     dependencies:
       '@pnpm/npm-conf': 2.3.1
@@ -4962,6 +5019,35 @@ snapshots:
       remark-parse: 11.0.0
       remark-rehype: 11.1.2
       remark-toc: 9.0.0
+      unified: 11.0.5
+      zod: 4.6.7
+    transitivePeerDependencies:
+      - '@types/react'
+      - supports-color
+
+  writr@6.2.0:
+    dependencies:
+      ai: 7.1.5(zod@4.6.7)
+      cacheable: 2.5.0
+      hashery: 3.0.6
+      hookified: 3.3.0
+      html-react-parser: 6.1.12(react@19.3.1)
+      js-yaml: 5.6.0
+      react: 19.3.1
+      rehype-highlight: 7.0.2
+      rehype-katex: 7.0.1
+      rehype-raw: 7.0.0
+      rehype-slug: 6.0.0
+      rehype-stringify: 10.0.1
+      remark-emoji: 5.0.2
+      remark-gfm: 4.0.1
+      remark-github-blockquote-alert: 2.1.0
+      remark-math: 6.0.0
+      remark-mdx: 3.1.1
+      remark-parse: 11.0.0
+      remark-rehype: 11.1.2
+      remark-toc: 9.0.0
+      undici: 8.14.1
       unified: 11.0.5
       zod: 4.6.7
     transitivePeerDependencies:
