@@ -62,11 +62,11 @@
     "docula": "./bin/docula.js"
   },
   "dependencies": {
-    "@ai-sdk/anthropic": "^4.0.53",
-    "@ai-sdk/google": "^4.0.69",
-    "@ai-sdk/openai": "^4.0.66",
+    "@ai-sdk/anthropic": "^4.0.120",
+    "@ai-sdk/google": "^4.0.139",
+    "@ai-sdk/openai": "^4.0.134",
     "@cacheable/net": "^2.1.0",
-    "ai": "^7.0.99",
+    "ai": "^7.1.5",
     "colorette": "^2.0.20",
     "ecto": "^5.1.0",
     "hashery": "^3.0.1",
