@@ -24,9 +24,12 @@ import {
 } from "../src/builder-files.js";
 import { escapeXml } from "../src/builder-utils.js";
 import { DoculaOptions } from "../src/options.js";
+import { loadSiteFiles } from "../src/site-loader.js";
 import {
 	cleanupAfterEach,
 	cloneFixture,
+	getSiteChangelogEntry,
+	getSiteDocument,
 	makeTempDir,
 	removeTempDir,
 	setupGithubMock,
@@ -2578,8 +2581,10 @@ describe("DoculaBuilder", () => {
 				docsPath: "guide",
 			});
 			const builder = new DoculaBuilder(options);
-			const doc = builder.parseDocumentData(
-				"test/fixtures/multi-page-site/docs/front-matter.md",
+			const doc = getSiteDocument(
+				builder,
+				"test/fixtures/multi-page-site",
+				"docs/front-matter.md",
 			);
 			expect(doc.urlPath).toContain("/guide/");
 			expect(doc.urlPath).not.toContain("/docs/");
@@ -2592,8 +2597,10 @@ describe("DoculaBuilder", () => {
 				docsPath: "",
 			});
 			const builder = new DoculaBuilder(options);
-			const doc = builder.parseDocumentData(
-				"test/fixtures/multi-page-site/docs/front-matter.md",
+			const doc = getSiteDocument(
+				builder,
+				"test/fixtures/multi-page-site",
+				"docs/front-matter.md",
 			);
 			expect(doc.urlPath).toMatch(/^\/front-matter\//);
 			expect(doc.urlPath).not.toContain("/docs/");
@@ -2606,8 +2613,10 @@ describe("DoculaBuilder", () => {
 				changelogPath: "releases",
 			});
 			const builder = new DoculaBuilder(options);
-			const entry = builder.parseChangelogEntry(
-				"test/fixtures/changelog-site/changelog/2025-01-15-new-feature.md",
+			const entry = getSiteChangelogEntry(
+				builder,
+				"test/fixtures/changelog-site",
+				"2025-01-15-new-feature",
 			);
 			expect(entry.urlPath).toContain("/releases/");
 			expect(entry.urlPath).not.toContain("/changelog/");
@@ -2632,7 +2641,7 @@ describe("DoculaBuilder", () => {
 				docsPath: "",
 				docsUrl: "/",
 				templates: { home: "home.hbs", docPage: "docs.hbs" },
-				documents: builder.getDocuments(`${options.sitePath}/docs`, {
+				documents: builder.getDocuments(loadSiteFiles(options.sitePath), {
 					...defaultPathFields,
 					siteUrl: "http://example.com",
 					siteTitle: "Test",
@@ -3793,7 +3802,7 @@ describe("DoculaBuilder", () => {
 			});
 			const builder = new DoculaBuilder(options);
 			const output = makeTempDir("docs-home-sidebar");
-			const documents = builder.getDocuments(`${options.sitePath}/docs`, {
+			const documents = builder.getDocuments(loadSiteFiles(options.sitePath), {
 				...defaultPathFields,
 				siteUrl: "http://example.com",
 				siteTitle: "Test",
@@ -3828,7 +3837,7 @@ describe("DoculaBuilder", () => {
 			});
 			const builder = new DoculaBuilder(options);
 			const output = makeTempDir("docs-home-sidebar-present");
-			const documents = builder.getDocuments(`${options.sitePath}/docs`, {
+			const documents = builder.getDocuments(loadSiteFiles(options.sitePath), {
 				...defaultPathFields,
 				siteUrl: "http://example.com",
 				siteTitle: "Test",
@@ -3966,17 +3975,6 @@ describe("DoculaBuilder", () => {
 			const homeData: DoculaData = { ...data, output: homeOutput };
 			await builder.buildApiHomePage(homeData);
 			expect(fs.existsSync(`${homeOutput}/index.html`)).toBe(true);
-		});
-
-		it("getDocumentInDirectory returns documents for a directory", () => {
-			const options = new DoculaOptions({
-				quiet: true,
-				sitePath: "test/fixtures/multi-page-site",
-			});
-			const builder = new DoculaBuilder(options);
-			const docsRoot = `${options.sitePath}/docs`;
-			const documents = builder.getDocumentInDirectory(docsRoot, docsRoot);
-			expect(documents.length).toBeGreaterThan(0);
 		});
 
 		it("hashSourceFiles skips files that vanish (ENOENT) before hashing", () => {

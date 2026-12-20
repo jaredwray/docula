@@ -5,11 +5,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Writr } from "writr";
 import { DoculaBuilder, type DoculaData } from "../src/builder.js";
 import { DoculaOptions } from "../src/options.js";
+import { loadSiteFiles } from "../src/site-loader.js";
 import githubMockContributors from "./fixtures/data-mocks/github-contributors.json";
 import githubMockReleases from "./fixtures/data-mocks/github-releases.json";
 import {
 	cleanupAfterEachBuildOnly,
 	cloneFixture,
+	getSiteChangelogEntry,
 	makeTempDir,
 	setupGithubMock,
 } from "./test-helpers.js";
@@ -72,7 +74,7 @@ describe("DoculaBuilder - Changelog", () => {
 				Object.assign(new DoculaOptions(), { quiet: true }),
 			);
 			const entries = builder.getChangelogEntries(
-				"test/fixtures/single-page-site/changelog",
+				loadSiteFiles("test/fixtures/single-page-site"),
 			);
 			expect(entries).toStrictEqual([]);
 		});
@@ -82,7 +84,7 @@ describe("DoculaBuilder - Changelog", () => {
 				Object.assign(new DoculaOptions(), { quiet: true }),
 			);
 			const entries = builder.getChangelogEntries(
-				"test/fixtures/changelog-site/changelog",
+				loadSiteFiles("test/fixtures/changelog-site"),
 			);
 			expect(entries.length).toBe(6);
 			// Should be sorted by date descending, invalid dates last
@@ -104,8 +106,8 @@ describe("DoculaBuilder - Changelog", () => {
 			const builder = new DoculaBuilder(
 				Object.assign(new DoculaOptions(), { quiet: true }),
 			);
-			const changelogPath = makeTempDir("changelog-mixed-files");
-			await fs.promises.rm(changelogPath, { recursive: true, force: true });
+			const sitePath = makeTempDir("changelog-mixed-files");
+			const changelogPath = `${sitePath}/changelog`;
 			await fs.promises.mkdir(`${changelogPath}/nested`, { recursive: true });
 			await fs.promises.writeFile(
 				`${changelogPath}/2026-03-02-mdx-entry.mdx`,
@@ -131,12 +133,12 @@ describe("DoculaBuilder - Changelog", () => {
 			);
 
 			try {
-				const entries = builder.getChangelogEntries(changelogPath);
+				const entries = builder.getChangelogEntries(loadSiteFiles(sitePath));
 				expect(entries.length).toBe(1);
 				expect(entries[0].title).toBe("MDX Entry");
 				expect(entries[0].slug).toBe("2026-03-02-mdx-entry");
 			} finally {
-				await fs.promises.rm(changelogPath, {
+				await fs.promises.rm(sitePath, {
 					recursive: true,
 					force: true,
 				});
@@ -146,48 +148,31 @@ describe("DoculaBuilder - Changelog", () => {
 		it("should exclude changelog entries with draft: true in front matter", () => {
 			const builder = new DoculaBuilder();
 			const entries = builder.getChangelogEntries(
-				"test/fixtures/changelog-site/changelog",
+				loadSiteFiles("test/fixtures/changelog-site"),
 			);
 			const slugs = entries.map((e) => e.slug);
 			expect(slugs).not.toContain("2025-03-01-draft-entry");
 			expect(entries.length).toBe(6);
 		});
 
-		it("should set draft field on parsed changelog entry", () => {
-			const builder = new DoculaBuilder();
-			const entry = builder.parseChangelogEntry(
-				"test/fixtures/changelog-site/changelog/2025-03-01-draft-entry.md",
-			);
-			expect(entry.draft).toBe(true);
-			expect(entry.title).toBe("Upcoming Feature");
-		});
-
 		it("should set draft to false when not specified in front matter", () => {
 			const builder = new DoculaBuilder();
-			const entry = builder.parseChangelogEntry(
-				"test/fixtures/changelog-site/changelog/2025-01-15-new-feature.md",
+			const entry = getSiteChangelogEntry(
+				builder,
+				"test/fixtures/changelog-site",
+				"2025-01-15-new-feature",
 			);
 			expect(entry.draft).toBe(false);
-		});
-
-		it("should parse a changelog entry from the source file", () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
-			const changelogPath = "test/fixtures/changelog-site/changelog";
-			const entries = builder.getChangelogEntries(changelogPath);
-			const matched = entries.find((e) => e.slug === "2025-01-15-new-feature");
-			expect(matched?.title).toBe("New Feature Released");
-			expect(matched?.slug).toBe("2025-01-15-new-feature");
-			expect(matched?.generatedHtml).toContain("amazing things");
 		});
 
 		it("should parse a changelog entry correctly", () => {
 			const builder = new DoculaBuilder(
 				Object.assign(new DoculaOptions(), { quiet: true }),
 			);
-			const entry = builder.parseChangelogEntry(
-				"test/fixtures/changelog-site/changelog/2025-01-15-new-feature.md",
+			const entry = getSiteChangelogEntry(
+				builder,
+				"test/fixtures/changelog-site",
+				"2025-01-15-new-feature",
 			);
 			expect(entry.title).toBe("New Feature Released");
 			expect(entry.date).toBe("2025-01-15");
@@ -204,8 +189,10 @@ describe("DoculaBuilder - Changelog", () => {
 			const builder = new DoculaBuilder(
 				Object.assign(new DoculaOptions(), { quiet: true }),
 			);
-			const entry = builder.parseChangelogEntry(
-				"test/fixtures/changelog-site/changelog/2024-11-01-string-date.md",
+			const entry = getSiteChangelogEntry(
+				builder,
+				"test/fixtures/changelog-site",
+				"2024-11-01-string-date",
 			);
 			expect(entry.title).toBe("String Date Entry");
 			expect(entry.date).toBe("Q1 2025");
@@ -223,8 +210,10 @@ describe("DoculaBuilder - Changelog", () => {
 					date: new Date("2025-06-15T00:00:00.000Z"),
 				});
 			try {
-				const entry = builder.parseChangelogEntry(
-					"test/fixtures/changelog-site/changelog/2025-01-15-new-feature.md",
+				const entry = getSiteChangelogEntry(
+					builder,
+					"test/fixtures/changelog-site",
+					"2025-01-15-new-feature",
 				);
 				expect(entry.date).toBe("2025-06-15");
 				expect(entry.title).toBe("Date Object Entry");
@@ -237,8 +226,10 @@ describe("DoculaBuilder - Changelog", () => {
 			const builder = new DoculaBuilder(
 				Object.assign(new DoculaOptions(), { quiet: true }),
 			);
-			const entry = builder.parseChangelogEntry(
-				"test/fixtures/changelog-site/changelog/2025-04-01-seo-entry.md",
+			const entry = getSiteChangelogEntry(
+				builder,
+				"test/fixtures/changelog-site",
+				"2025-04-01-seo-entry",
 			);
 			expect(entry.description).toBe(
 				"A changelog entry with full SEO metadata",
@@ -252,8 +243,10 @@ describe("DoculaBuilder - Changelog", () => {
 			const builder = new DoculaBuilder(
 				Object.assign(new DoculaOptions(), { quiet: true }),
 			);
-			const entry = builder.parseChangelogEntry(
-				"test/fixtures/changelog-site/changelog/2025-01-15-new-feature.md",
+			const entry = getSiteChangelogEntry(
+				builder,
+				"test/fixtures/changelog-site",
+				"2025-01-15-new-feature",
 			);
 			expect(entry.description).toBeUndefined();
 			expect(entry.keywords).toBeUndefined();
@@ -265,27 +258,24 @@ describe("DoculaBuilder - Changelog", () => {
 			const builder = new DoculaBuilder(
 				Object.assign(new DoculaOptions(), { quiet: true }),
 			);
-			const changelogPath = makeTempDir("changelog-missing-frontmatter");
-			const filePath = `${changelogPath}/2026-03-02-missing-fields.md`;
-			await fs.promises.rm(changelogPath, { recursive: true, force: true });
-			await fs.promises.mkdir(changelogPath, { recursive: true });
-			await fs.promises.writeFile(filePath, "No front matter here.", "utf8");
-
-			try {
-				const entry = builder.parseChangelogEntry(filePath);
-				expect(entry.title).toBe("2026-03-02-missing-fields");
-				expect(entry.date).toBe("");
-				expect(entry.formattedDate).toBe("");
-				expect(entry.slug).toBe("2026-03-02-missing-fields");
-				expect(entry.urlPath).toBe(
-					"/changelog/2026-03-02-missing-fields/index.html",
-				);
-			} finally {
-				await fs.promises.rm(changelogPath, {
-					recursive: true,
-					force: true,
-				});
-			}
+			const [entry] = builder.getChangelogEntries(
+				new Map([
+					[
+						"changelog/2026-03-02-missing-fields.md",
+						{
+							content: "No front matter here.",
+							lastModified: "2026-03-02T00:00:00.000Z",
+						},
+					],
+				]),
+			);
+			expect(entry.title).toBe("2026-03-02-missing-fields");
+			expect(entry.date).toBe("");
+			expect(entry.formattedDate).toBe("");
+			expect(entry.slug).toBe("2026-03-02-missing-fields");
+			expect(entry.urlPath).toBe(
+				"/changelog/2026-03-02-missing-fields/index.html",
+			);
 		});
 
 		it("should build changelog listing page", async () => {
@@ -660,8 +650,10 @@ describe("DoculaBuilder - Changelog", () => {
 			const builder = new DoculaBuilder(
 				Object.assign(new DoculaOptions(), { quiet: true }),
 			);
-			const entry = builder.parseChangelogEntry(
-				"test/fixtures/changelog-site/changelog/2025-01-15-new-feature.md",
+			const entry = getSiteChangelogEntry(
+				builder,
+				"test/fixtures/changelog-site",
+				"2025-01-15-new-feature",
 			);
 			expect(entry.preview).toBeTruthy();
 			expect(entry.preview).toContain("<");
@@ -720,11 +712,19 @@ describe("DoculaBuilder - Changelog", () => {
 			const builder = new DoculaBuilder(
 				Object.assign(new DoculaOptions(), { quiet: true }),
 			);
-			const entry = builder.parseChangelogEntry(
-				"test/fixtures/changelog-site/changelog/2025-01-15-new-feature.md",
+			const [entry] = builder.getChangelogEntries(
+				new Map([
+					[
+						"changelog/2026-03-02-preview-image.md",
+						{
+							content:
+								"---\ntitle: Preview\ndate: 2026-03-02\npreviewImage: /img/preview.png\n---\n\nText.\n",
+							lastModified: "2026-03-02T00:00:00.000Z",
+						},
+					],
+				]),
 			);
-			// This fixture may or may not have previewImage — just check the field exists on the type
-			expect(entry).toHaveProperty("previewImage");
+			expect(entry.previewImage).toBe("/img/preview.png");
 		});
 
 		it("should split on paragraph boundary without ellipsis", () => {

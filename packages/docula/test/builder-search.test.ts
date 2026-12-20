@@ -12,6 +12,7 @@ import {
 } from "../src/builder-search.js";
 import { DoculaConsole } from "../src/console.js";
 import { DoculaOptions } from "../src/options.js";
+import { loadSiteFiles } from "../src/site-loader.js";
 import type { DoculaChangelogEntry, DoculaDocument } from "../src/types.js";
 import { removeTempDirAsync } from "./test-helpers.js";
 
@@ -374,7 +375,7 @@ describe("builder-search", () => {
 				enableSearch: true,
 			};
 			data.documents = builder.getDocuments(
-				"test/fixtures/multi-page-site/docs",
+				loadSiteFiles("test/fixtures/multi-page-site"),
 				data,
 			);
 

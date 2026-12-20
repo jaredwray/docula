@@ -1,8 +1,10 @@
-import fs from "node:fs";
-import path from "node:path";
 import { Writr, type WritrOptions } from "writr";
-import { isConfinedDirectory, isConfinedRegularFile } from "./builder-utils.js";
 import type { DoculaOptions } from "./options.js";
+import {
+	type DoculaSiteFile,
+	type DoculaSiteFiles,
+	listFilesInDirectory,
+} from "./site-files.js";
 import type { DoculaData, DoculaDocument, DoculaSection } from "./types.js";
 
 const writrOptions: WritrOptions = {
@@ -10,11 +12,12 @@ const writrOptions: WritrOptions = {
 	throwOnEmptyListeners: false,
 };
 
-export function parseDocumentData(
-	documentPath: string,
+function parseDocumentData(
+	filePath: string,
+	file: DoculaSiteFile,
 	options: DoculaOptions,
 ): DoculaDocument {
-	const documentContent = fs.readFileSync(documentPath, "utf8");
+	const documentContent = file.content;
 	const writr = new Writr(documentContent, writrOptions);
 	const matterData = writr.frontMatter;
 	let markdownContent = writr.body;
@@ -22,13 +25,13 @@ export function parseDocumentData(
 
 	// Detect file extension to determine if it's MDX or MD
 	/* v8 ignore next -- @preserve */
-	const isMdx = documentPath.endsWith(".mdx");
+	const isMdx = filePath.endsWith(".mdx");
 	/* v8 ignore next -- @preserve */
 	const fileExtension = isMdx ? ".mdx" : ".md";
 
-	const documentsFolderIndex = documentPath.lastIndexOf("/docs/");
 	// Build urlPath relative to the source docs/ folder, then prefix with configured docsPath
-	const relativePath = documentPath.slice(documentsFolderIndex + 6); // strip "/docs/"
+	const rootedPath = `/${filePath}`;
+	const relativePath = rootedPath.slice(rootedPath.lastIndexOf("/docs/") + 6); // strip "/docs/"
 	const docsPrefix = options.docsPath ? `/${options.docsPath}` : "";
 	let urlPath = `${docsPrefix}/${relativePath}`.replace(
 		fileExtension,
@@ -72,65 +75,45 @@ export function parseDocumentData(
 			toc: true,
 			mdx: isMdx,
 		}),
-		documentPath,
+		documentPath: filePath,
 		urlPath,
 		isRoot,
-		lastModified: fs.statSync(documentPath).mtime.toISOString().split("T")[0],
+		lastModified: file.lastModified.split("T")[0],
 	};
 }
 
 export function getDocuments(
-	sitePath: string,
+	files: DoculaSiteFiles,
 	doculaData: DoculaData,
 	options: DoculaOptions,
 ): DoculaDocument[] {
-	let documents: DoculaDocument[] = [];
-	if (fs.existsSync(sitePath)) {
-		if (!isConfinedDirectory(sitePath, path.dirname(sitePath))) {
-			doculaData.sections = [];
-			return documents;
-		}
+	// Get top level documents
+	let documents = getDocumentInDirectory(files, "docs", options);
 
-		// Get top level documents
-		documents = getDocumentInDirectory(sitePath, sitePath, options);
+	// Get all sections and parse them
+	doculaData.sections = getSections(files, options);
 
-		// Get all sections and parse them
-		doculaData.sections = getSections(sitePath, options);
-
-		// Get all documents in each section
-		for (const section of doculaData.sections) {
-			const sectionPath = `${sitePath}/${section.path}`;
-			const sectionDocuments = getDocumentInDirectory(
-				sectionPath,
-				sitePath,
-				options,
-			);
-			documents = [...documents, ...sectionDocuments];
-		}
+	// Get all documents in each section
+	for (const section of doculaData.sections) {
+		const sectionDocuments = getDocumentInDirectory(
+			files,
+			`docs/${section.path}`,
+			options,
+		);
+		documents = [...documents, ...sectionDocuments];
 	}
 
 	return documents;
 }
 
-export function getDocumentInDirectory(
-	sitePath: string,
-	docsRootPath: string,
+function getDocumentInDirectory(
+	files: DoculaSiteFiles,
+	directory: string,
 	options: DoculaOptions,
 ): DoculaDocument[] {
 	const documents: DoculaDocument[] = [];
-	const documentList = fs.readdirSync(sitePath);
-	/* v8 ignore next -- @preserve */
-	if (documentList.length > 0) {
-		for (const document of documentList) {
-			const documentPath = `${sitePath}/${document}`;
-			if (
-				(document.endsWith(".md") || document.endsWith(".mdx")) &&
-				isConfinedRegularFile(documentPath, docsRootPath)
-			) {
-				const documentData = parseDocumentData(documentPath, options);
-				documents.push(documentData);
-			}
-		}
+	for (const [filePath, file] of listFilesInDirectory(files, directory)) {
+		documents.push(parseDocumentData(filePath, file, options));
 	}
 
 	// Sort the documents by order
@@ -142,46 +125,45 @@ export function getDocumentInDirectory(
 }
 
 export function getSections(
-	sitePath: string,
+	files: DoculaSiteFiles,
 	doculaOptions: DoculaOptions,
 ): DoculaSection[] {
-	const sections: DoculaSection[] = [];
-	if (fs.existsSync(sitePath)) {
-		if (!isConfinedDirectory(sitePath, path.dirname(sitePath))) {
-			return sections;
+	// A section is a folder in `docs` that has one document or more.
+	const sectionPaths = new Set<string>();
+	for (const filePath of files.keys()) {
+		const match = /^docs\/([^/]+)\/[^/]+$/.exec(filePath);
+		if (match) {
+			sectionPaths.add(match[1]);
 		}
-
-		const documentList = fs.readdirSync(sitePath);
-		/* v8 ignore next -- @preserve */
-		if (documentList.length > 0) {
-			for (const document of documentList) {
-				const documentPath = `${sitePath}/${document}`;
-				if (!isConfinedDirectory(documentPath, sitePath)) {
-					continue;
-				}
-
-				if (directoryContainsMarkdown(documentPath)) {
-					const section: DoculaSection = {
-						name: document
-							.replaceAll("-", " ")
-							.replaceAll(/\b\w/g, (l) => l.toUpperCase()),
-						path: document,
-					};
-
-					mergeSectionWithOptions(section, doculaOptions);
-
-					sections.push(section);
-				}
-			}
-		}
-
-		// Sort the sections by order
-		sections.sort(
-			(a, b) => (a.order ?? sections.length) - (b.order ?? sections.length),
-		);
 	}
 
+	const sections: DoculaSection[] = [];
+	for (const sectionPath of sectionPaths) {
+		const section: DoculaSection = {
+			name: sectionPath
+				.replaceAll("-", " ")
+				.replaceAll(/\b\w/g, (l) => l.toUpperCase()),
+			path: sectionPath,
+		};
+
+		mergeSectionWithOptions(section, doculaOptions);
+
+		sections.push(section);
+	}
+
+	// Sort the sections by order
+	sections.sort(
+		(a, b) => (a.order ?? sections.length) - (b.order ?? sections.length),
+	);
+
 	return sections;
+}
+
+/**
+ * Return the path of a document relative to the `docs` folder.
+ */
+export function toDocsRelativePath(documentPath: string): string {
+	return documentPath.replace(/^docs\//, "");
 }
 
 export function mergeSectionWithOptions(
@@ -217,10 +199,7 @@ export function generateSidebarItems(data: DoculaData): DoculaSection[] {
 				order: document.order,
 			});
 		} else {
-			const relativeFilePath = document.documentPath.replace(
-				`${data.sitePath}/docs/`,
-				"",
-			);
+			const relativeFilePath = toDocsRelativePath(document.documentPath);
 			const sectionPath = relativeFilePath.slice(
 				0,
 				Math.max(0, relativeFilePath.lastIndexOf("/")),
@@ -277,19 +256,4 @@ export function hasTableOfContents(markdown: string): boolean {
 		setextHeading.test(normalized) ||
 		htmlHeading.test(normalized)
 	);
-}
-
-export function directoryContainsMarkdown(dirPath: string): boolean {
-	const entries = fs.readdirSync(dirPath);
-	for (const entry of entries) {
-		const fullPath = `${dirPath}/${entry}`;
-		if (
-			(entry.endsWith(".md") || entry.endsWith(".mdx")) &&
-			isConfinedRegularFile(fullPath, dirPath)
-		) {
-			return true;
-		}
-	}
-
-	return false;
 }

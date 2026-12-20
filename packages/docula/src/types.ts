@@ -115,6 +115,7 @@ export type DoculaDocument = {
 	content: string;
 	markdown: string;
 	generatedHtml: string;
+	/** The path of the source file, relative to the site folder. */
 	documentPath: string;
 	urlPath: string;
 	isRoot: boolean;

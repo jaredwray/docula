@@ -1,16 +1,15 @@
-import fs from "node:fs";
 import path from "node:path";
 import type { Ecto } from "ecto";
 import { Writr, type WritrOptions } from "writr";
 import { type DoculaOutputFile, toOutputPath } from "./builder-output.js";
 import { resolveJsonLd, resolveOpenGraphData } from "./builder-seo.js";
-import {
-	buildAbsoluteSiteUrl,
-	buildUrlPath,
-	isConfinedDirectory,
-	isConfinedRegularFile,
-} from "./builder-utils.js";
+import { buildAbsoluteSiteUrl, buildUrlPath } from "./builder-utils.js";
 import type { DoculaOptions } from "./options.js";
+import {
+	type DoculaSiteFile,
+	type DoculaSiteFiles,
+	listFilesInDirectory,
+} from "./site-files.js";
 import type { DoculaChangelogEntry, DoculaData } from "./types.js";
 
 const writrOptions: WritrOptions = {
@@ -22,32 +21,17 @@ const writrOptions: WritrOptions = {
 };
 
 export function getChangelogEntries(
-	changelogPath: string,
+	files: DoculaSiteFiles,
 	options: DoculaOptions,
 ): DoculaChangelogEntry[] {
 	const entries: DoculaChangelogEntry[] = [];
-	if (!fs.existsSync(changelogPath)) {
-		return entries;
-	}
-
-	if (!isConfinedDirectory(changelogPath, path.dirname(changelogPath))) {
-		return entries;
-	}
-
-	const files = fs.readdirSync(changelogPath);
-	for (const file of files) {
-		const filePath = `${changelogPath}/${file}`;
-		if (
-			(file.endsWith(".md") || file.endsWith(".mdx")) &&
-			isConfinedRegularFile(filePath, changelogPath)
-		) {
-			const entry = parseChangelogEntry(filePath, options);
-			if (entry.draft) {
-				continue;
-			}
-
-			entries.push(entry);
+	for (const [filePath, file] of listFilesInDirectory(files, "changelog")) {
+		const entry = parseChangelogEntry(filePath, file, options);
+		if (entry.draft) {
+			continue;
 		}
+
+		entries.push(entry);
 	}
 
 	// Sort by date descending (newest first), invalid dates go to the end
@@ -72,11 +56,12 @@ export function getChangelogEntries(
 	return entries;
 }
 
-export function parseChangelogEntry(
+function parseChangelogEntry(
 	filePath: string,
+	file: DoculaSiteFile,
 	options: DoculaOptions,
 ): DoculaChangelogEntry {
-	const fileContent = fs.readFileSync(filePath, "utf8");
+	const fileContent = file.content;
 	const writr = new Writr(fileContent, writrOptions);
 	const matterData = writr.frontMatter;
 	const markdownContent = writr.body;
@@ -132,7 +117,7 @@ export function parseChangelogEntry(
 		draft,
 		previewImage,
 		urlPath: `${buildUrlPath(options.baseUrl, options.changelogPath, slug)}/index.html`,
-		lastModified: fs.statSync(filePath).mtime.toISOString().split("T")[0],
+		lastModified: file.lastModified.split("T")[0],
 		description,
 		keywords,
 		ogTitle,
