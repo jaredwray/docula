@@ -258,13 +258,13 @@ describe("DoculaOptions", () => {
 				ai: {
 					provider: "openai",
 					apiKey: "test-key",
-					model: "gpt-4o",
+					model: "gpt-6-luna",
 				},
 			});
 			expect(options.ai).toEqual({
 				provider: "openai",
 				apiKey: "test-key",
-				model: "gpt-4o",
+				model: "gpt-6-luna",
 			});
 		});
 

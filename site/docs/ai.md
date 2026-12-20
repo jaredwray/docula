@@ -56,7 +56,7 @@ export const options = {
 | Provider | Default Model |
 |----------|--------------|
 | `anthropic` | `claude-haiku-5-5` |
-| `openai` | `gpt-4o-mini` |
+| `openai` | `gpt-6-luna` |
 | `google` | `gemini-2.5-flash-lite` |
 
 ### Custom Model
