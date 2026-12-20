@@ -3,9 +3,9 @@ import path from "node:path";
 import type { Ecto } from "ecto";
 import { Writr, type WritrOptions } from "writr";
 import { type ApiSpecData, parseOpenApiSpec } from "./api-parser.js";
+import { type DoculaOutputFile, toOutputPath } from "./builder-output.js";
 import { resolveJsonLd, resolveOpenGraphData } from "./builder-seo.js";
 import {
-	assertInsideOutput,
 	buildAbsoluteSiteUrl,
 	isPathWithinBasePath,
 	isRemoteUrl,
@@ -209,25 +209,19 @@ async function parseAndRenderSpec(
 	return apiSpec;
 }
 
-async function copySpecSourceFile(
-	data: DoculaData,
-	specUrl: string,
-	outputDir: string,
-): Promise<void> {
-	// Use the safe spec resolver to validate the path (prevents traversal/symlink attacks)
-	const safeSpec = await getSafeLocalOpenApiSpecForSpec(data, specUrl);
-	if (safeSpec) {
-		const swaggerPath = `${outputDir}/swagger.json`;
-		assertInsideOutput(data.output, swaggerPath);
-		await fs.promises.mkdir(outputDir, { recursive: true });
-		await fs.promises.copyFile(safeSpec.sourcePath, swaggerPath);
-	}
-}
+/**
+ * A rendered API page and the local spec files that the page loads at run
+ * time. The build copies each spec file next to the URL that the page uses.
+ */
+type RenderedApi = {
+	content: string;
+	specFiles: DoculaOutputFile[];
+};
 
-export async function renderCombinedApiContent(
+async function renderCombinedApi(
 	ecto: Ecto,
 	data: DoculaData,
-): Promise<string> {
+): Promise<RenderedApi> {
 	/* v8 ignore next 3 -- @preserve */
 	if (!data.templates?.api) {
 		throw new Error("No API template found");
@@ -235,17 +229,25 @@ export async function renderCombinedApiContent(
 
 	const specs = data.openApiSpecs ?? [];
 
-	// Parse all specs and copy swagger files
+	// Parse all specs and list the local swagger files
+	const specFiles: DoculaOutputFile[] = [];
 	const apiSpecs: Array<{
 		specName: string;
 		apiSpec: ApiSpecData | undefined;
 		specUrl: string;
 	}> = [];
 	for (const spec of specs) {
-		// Derive the output directory from the URL's parent path
-		const urlDir = spec.url.replace(/[?#].*$/, "").replace(/\/[^/]+$/, "");
-		const specOutputDir = `${data.output}/${urlDir}`;
-		await copySpecSourceFile(data, spec.url, specOutputDir);
+		// Use the safe spec resolver to validate the path (prevents traversal/symlink attacks)
+		const safeSpec = await getSafeLocalOpenApiSpecForSpec(data, spec.url);
+		if (safeSpec) {
+			// Derive the output directory from the URL's parent path
+			const urlDir = spec.url.replace(/[?#].*$/, "").replace(/\/[^/]+$/, "");
+			specFiles.push({
+				path: toOutputPath(urlDir, "swagger.json"),
+				source: safeSpec.sourcePath,
+			});
+		}
+
 		const apiSpec = await parseAndRenderSpec(data, spec.url);
 		apiSpecs.push({
 			specName: spec.name,
@@ -255,7 +257,7 @@ export async function renderCombinedApiContent(
 	}
 
 	const apiTemplate = `${data.templatePath}/${data.templates.api}`;
-	return ecto.renderFromFile(
+	const content = await ecto.renderFromFile(
 		apiTemplate,
 		{
 			...data,
@@ -268,125 +270,76 @@ export async function renderCombinedApiContent(
 		},
 		data.templatePath,
 	);
+	return { content, specFiles };
 }
 
-export async function buildAllApiPages(
-	ecto: Ecto,
-	data: DoculaData,
-): Promise<void> {
-	if (
-		!data.openApiSpecs ||
-		data.openApiSpecs.length === 0 ||
-		!data.templates?.api
-	) {
-		return;
+async function renderApi(ecto: Ecto, data: DoculaData): Promise<RenderedApi> {
+	if (!data.openApiSpecs?.[0]?.url || !data.templates?.api) {
+		throw new Error("No API template or openApiUrl found");
 	}
 
-	const outputDir = `${data.output}/${data.apiPath}`;
-	const indexPath = `${outputDir}/index.html`;
-	assertInsideOutput(data.output, indexPath);
-	await fs.promises.mkdir(outputDir, { recursive: true });
-	const content = await renderCombinedApiContent(ecto, data);
-	await fs.promises.writeFile(indexPath, content, "utf8");
+	return renderCombinedApi(ecto, data);
+}
+
+/**
+ * Put the local spec files before the API page.
+ */
+function toApiFiles(
+	rendered: RenderedApi,
+	pagePath: string,
+): DoculaOutputFile[] {
+	return [...rendered.specFiles, { path: pagePath, content: rendered.content }];
+}
+
+export async function renderCombinedApiContent(
+	ecto: Ecto,
+	data: DoculaData,
+): Promise<string> {
+	return (await renderCombinedApi(ecto, data)).content;
 }
 
 export async function renderApiContent(
 	ecto: Ecto,
 	data: DoculaData,
 ): Promise<string> {
-	const firstSpecUrl = data.openApiSpecs?.[0]?.url;
-	if (!firstSpecUrl || !data.templates?.api) {
-		throw new Error("No API template or openApiUrl found");
+	return (await renderApi(ecto, data)).content;
+}
+
+export async function renderAllApiPages(
+	ecto: Ecto,
+	data: DoculaData,
+): Promise<DoculaOutputFile[]> {
+	if (
+		!data.openApiSpecs ||
+		data.openApiSpecs.length === 0 ||
+		!data.templates?.api
+	) {
+		return [];
 	}
 
-	// When openApiSpecs is populated, render the combined page.
-	/* v8 ignore next -- a truthy firstSpecUrl guarantees a non-empty openApiSpecs, so the false branch is unreachable; the legacy fallback below stays for defense-in-depth -- @preserve */
-	if (data.openApiSpecs && data.openApiSpecs.length > 0) {
-		return renderCombinedApiContent(ecto, data);
-	}
-
-	/* v8 ignore start -- @preserve */
-	// Legacy fallback: copy swagger.json to output if it exists in the site directory
-	const swaggerSource = `${data.sitePath}/api/swagger.json`;
-	const apiOutputPath = `${data.output}/${data.apiPath}`;
-	const swaggerOutputPath = `${apiOutputPath}/swagger.json`;
-	assertInsideOutput(data.output, swaggerOutputPath);
-	await fs.promises.mkdir(apiOutputPath, { recursive: true });
-	if (fs.existsSync(swaggerSource)) {
-		await fs.promises.copyFile(swaggerSource, swaggerOutputPath);
-	}
-
-	// Parse the OpenAPI spec for native rendering
-	let apiSpec: ApiSpecData | undefined;
-	const localSpec = await getSafeLocalOpenApiSpec(data);
-	if (localSpec) {
-		apiSpec = parseOpenApiSpec(localSpec.content);
-	} else if (firstSpecUrl && isRemoteUrl(firstSpecUrl)) {
-		try {
-			const response = await safeFetch(firstSpecUrl);
-			const specContent = await response.text();
-			apiSpec = parseOpenApiSpec(specContent);
-		} catch {
-			// If remote fetch fails (network error, SSRF block, timeout), render page without parsed spec
-		}
-	}
-
-	// Render Markdown descriptions to HTML
-	if (apiSpec) {
-		apiSpec.info.description = new Writr(
-			apiSpec.info.description,
-			writrOptions,
-		).renderSync();
-		for (const group of apiSpec.groups) {
-			group.description = new Writr(
-				group.description,
-				writrOptions,
-			).renderSync();
-			for (const op of group.operations) {
-				op.description = new Writr(op.description, writrOptions).renderSync();
-			}
-		}
-	}
-
-	const apiTemplate = `${data.templatePath}/${data.templates.api}`;
-	return ecto.renderFromFile(
-		apiTemplate,
-		{
-			...data,
-			specUrl: firstSpecUrl,
-			apiSpec,
-			apiSpecs: [{ specName: "API Reference", apiSpec, specUrl: firstSpecUrl }],
-			...resolveOpenGraphData(data, `/${data.apiPath}/`),
-			jsonLd: resolveJsonLd("api", data, `/${data.apiPath}/`),
-		},
-		data.templatePath,
+	return toApiFiles(
+		await renderCombinedApi(ecto, data),
+		toOutputPath(data.apiPath, "index.html"),
 	);
-	/* v8 ignore stop */
 }
 
-export async function buildApiPage(
+export async function renderApiPage(
 	ecto: Ecto,
 	data: DoculaData,
-): Promise<void> {
+): Promise<DoculaOutputFile[]> {
 	if (!data.openApiSpecs?.[0]?.url || !data.templates?.api) {
-		return;
+		return [];
 	}
 
-	const apiDir = `${data.output}/${data.apiPath}`;
-	const indexPath = `${apiDir}/index.html`;
-	assertInsideOutput(data.output, indexPath);
-	await fs.promises.mkdir(apiDir, { recursive: true });
-	const apiContent = await renderApiContent(ecto, data);
-	await fs.promises.writeFile(indexPath, apiContent, "utf8");
+	return toApiFiles(
+		await renderApi(ecto, data),
+		toOutputPath(data.apiPath, "index.html"),
+	);
 }
 
-export async function buildApiHomePage(
+export async function renderApiHomePage(
 	ecto: Ecto,
 	data: DoculaData,
-): Promise<void> {
-	const indexPath = `${data.output}/index.html`;
-	assertInsideOutput(data.output, indexPath);
-	await fs.promises.mkdir(data.output, { recursive: true });
-	const apiContent = await renderApiContent(ecto, data);
-	await fs.promises.writeFile(indexPath, apiContent, "utf8");
+): Promise<DoculaOutputFile[]> {
+	return toApiFiles(await renderApi(ecto, data), "index.html");
 }

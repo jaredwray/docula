@@ -2,10 +2,10 @@ import fs from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { DoculaBuilder, type DoculaData } from "../src/builder.js";
 import {
-	buildSearchIndex,
 	decodeEntities,
 	extractSections,
 	generateSearchRecords,
+	renderSearchIndex,
 	SEARCH_INDEX_FILENAME,
 	stripHtml,
 	stripIndexHtml,
@@ -318,31 +318,22 @@ describe("builder-search", () => {
 		});
 	});
 
-	describe("buildSearchIndex", () => {
+	describe("renderSearchIndex", () => {
 		const console = new DoculaConsole();
 		console.quiet = true;
 
-		afterEach(async () => {
-			await removeTempDirAsync("test/temp/search-test");
-			await removeTempDirAsync("test/temp/search-disabled");
-		});
-
-		it("does not write a file when search is disabled", async () => {
-			const output = "test/temp/search-disabled";
-			await buildSearchIndex(console, {
+		it("renders no file when search is disabled", () => {
+			const files = renderSearchIndex(console, {
 				...baseData,
-				output,
 				enableSearch: false,
 				documents: [makeDocument({ generatedHtml: "<p>x</p>" })],
 			});
-			expect(fs.existsSync(`${output}/${SEARCH_INDEX_FILENAME}`)).toBe(false);
+			expect(files).toEqual([]);
 		});
 
-		it("writes the search index json when enabled", async () => {
-			const output = "test/temp/search-test";
-			await buildSearchIndex(console, {
+		it("renders the search index json when enabled", () => {
+			const files = renderSearchIndex(console, {
 				...baseData,
-				output,
 				enableSearch: true,
 				documents: [
 					makeDocument({
@@ -354,12 +345,11 @@ describe("builder-search", () => {
 				],
 			});
 
-			const filePath = `${output}/${SEARCH_INDEX_FILENAME}`;
-			expect(fs.existsSync(filePath)).toBe(true);
+			expect(files).toHaveLength(1);
+			const [file] = files as Array<{ path: string; content: string }>;
+			expect(file.path).toBe(SEARCH_INDEX_FILENAME);
 
-			const parsed = JSON.parse(
-				await fs.promises.readFile(filePath, "utf8"),
-			) as {
+			const parsed = JSON.parse(file.content) as {
 				records: Array<{ title: string; url: string }>;
 			};
 			expect(parsed.records).toHaveLength(2);

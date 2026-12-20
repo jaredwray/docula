@@ -5,10 +5,10 @@ import { Ecto } from "ecto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DoculaBuilder, type DoculaData } from "../src/builder.js";
 import {
-	buildAllApiPages,
 	getSafeLocalOpenApiSpec,
 	getSafeLocalOpenApiSpecForSpec,
 	getSafeSiteOverrideFileContent,
+	renderAllApiPages,
 	renderApiContent,
 	renderCombinedApiContent,
 	resolveLocalOpenApiPathForSpec,
@@ -648,7 +648,7 @@ describe("DoculaBuilder - API", () => {
 			);
 		});
 
-		it("should early-return from buildAllApiPages when no specs", async () => {
+		it("renders no API page without a spec or an API template", async () => {
 			const { Ecto } = await import("ecto");
 			const ecto = new Ecto();
 			const data = {
@@ -662,17 +662,17 @@ describe("DoculaBuilder - API", () => {
 				templates: { home: "home.hbs", api: "api.hbs" },
 			} as DoculaData;
 
-			// No openApiSpecs set — should return without error
-			await buildAllApiPages(ecto, data);
+			// No openApiSpecs set
+			expect(await renderAllApiPages(ecto, data)).toEqual([]);
 
 			// Empty array
 			data.openApiSpecs = [];
-			await buildAllApiPages(ecto, data);
+			expect(await renderAllApiPages(ecto, data)).toEqual([]);
 
 			// No template
 			data.openApiSpecs = [{ name: "Test", url: "swagger.json" }];
 			data.templates = { home: "home.hbs" };
-			await buildAllApiPages(ecto, data);
+			expect(await renderAllApiPages(ecto, data)).toEqual([]);
 		});
 
 		it("should generate multi-spec llms.txt content", async () => {
