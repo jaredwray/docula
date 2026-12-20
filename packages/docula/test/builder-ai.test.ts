@@ -126,7 +126,7 @@ describe("builder-ai", () => {
 			const result = await createAIModel({
 				provider: "anthropic",
 				apiKey: "test-key",
-				model: "claude-sonnet-4-20250514",
+				model: "claude-sonnet-5-5",
 			});
 			expect(result).toBeDefined();
 		});

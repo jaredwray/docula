@@ -32,7 +32,7 @@ export async function createAIModel(
 			case "anthropic": {
 				const { createAnthropic } = await import("@ai-sdk/anthropic");
 				return createAnthropic(ai.apiKey ? { apiKey: ai.apiKey } : {})(
-					ai.model || "claude-haiku-4-5",
+					ai.model || "claude-haiku-5-5",
 				);
 			}
 

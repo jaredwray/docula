@@ -53,7 +53,7 @@ export const options = {
 
 | Provider | Default Model |
 |----------|--------------|
-| `anthropic` | `claude-haiku-4-5` |
+| `anthropic` | `claude-haiku-5-5` |
 | `openai` | `gpt-4o-mini` |
 | `google` | `gemini-2.5-flash-lite` |
 
@@ -66,7 +66,7 @@ export const options = {
   ai: {
     provider: 'anthropic',
     apiKey: process.env.ANTHROPIC_API_KEY,
-    model: 'claude-sonnet-4-6-20250217',
+    model: 'claude-sonnet-5-5',
   },
 };
 ```
