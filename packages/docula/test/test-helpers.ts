@@ -3,6 +3,13 @@ import os from "node:os";
 import path from "node:path";
 import { CacheableNet } from "@cacheable/net";
 import { vi } from "vitest";
+import type {
+	DoculaBuilder,
+	DoculaChangelogEntry,
+	DoculaData,
+	DoculaDocument,
+} from "../src/builder.js";
+import { loadSiteFiles } from "../src/site-loader.js";
 import githubMockContributors from "./fixtures/data-mocks/github-contributors.json";
 import githubMockReleases from "./fixtures/data-mocks/github-releases.json";
 
@@ -35,6 +42,55 @@ export function makeTempDir(prefix = "docula"): string {
 	const dir = fs.mkdtempSync(path.join(TEMP_ROOT, `${safePrefix}-`));
 	tempDirs.add(dir);
 	return dir;
+}
+
+/**
+ * Load a site from the disk and return one of its documents. The document
+ * comes from the document list of the builder, as in a build.
+ *
+ * @param builder - The builder that makes the document list.
+ * @param sitePath - Path to the site folder.
+ * @param filePath - Path of the source file, relative to the site folder.
+ * @returns The document.
+ */
+export function getSiteDocument(
+	builder: DoculaBuilder,
+	sitePath: string,
+	filePath: string,
+): DoculaDocument {
+	const documents = builder.getDocuments(
+		loadSiteFiles(sitePath),
+		{} as DoculaData,
+	);
+	const document = documents.find((item) => item.documentPath === filePath);
+	if (!document) {
+		throw new Error(`The site has no document at ${filePath}`);
+	}
+
+	return document;
+}
+
+/**
+ * Load a site from the disk and return one of its changelog entries. The
+ * entry comes from the changelog list of the builder, as in a build.
+ *
+ * @param builder - The builder that makes the changelog list.
+ * @param sitePath - Path to the site folder.
+ * @param slug - The slug of the entry.
+ * @returns The changelog entry.
+ */
+export function getSiteChangelogEntry(
+	builder: DoculaBuilder,
+	sitePath: string,
+	slug: string,
+): DoculaChangelogEntry {
+	const entries = builder.getChangelogEntries(loadSiteFiles(sitePath));
+	const entry = entries.find((item) => item.slug === slug);
+	if (!entry) {
+		throw new Error(`The site has no changelog entry with the slug ${slug}`);
+	}
+
+	return entry;
 }
 
 /**

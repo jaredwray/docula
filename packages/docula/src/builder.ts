@@ -35,7 +35,6 @@ import {
 	generateChangelogPreview as _generateChangelogPreview,
 	getChangelogEntries as _getChangelogEntries,
 	getReleasesAsChangelogEntries as _getReleasesAsChangelogEntries,
-	parseChangelogEntry as _parseChangelogEntry,
 	renderChangelogEntryPages,
 	renderChangelogFeedJson,
 	renderChangelogLatestFeedJson,
@@ -43,11 +42,10 @@ import {
 } from "./builder-changelog.js";
 import {
 	generateSidebarItems as _generateSidebarItems,
-	getDocumentInDirectory as _getDocumentInDirectory,
 	getDocuments as _getDocuments,
 	getSections as _getSections,
 	mergeSectionWithOptions as _mergeSectionWithOptions,
-	parseDocumentData as _parseDocumentData,
+	toDocsRelativePath,
 } from "./builder-documents.js";
 import {
 	copyContentAssets,
@@ -87,6 +85,8 @@ import {
 	type GithubOptions,
 } from "./github.js";
 import { DoculaOptions } from "./options.js";
+import type { DoculaSiteFiles } from "./site-files.js";
+import { loadSiteFiles } from "./site-loader.js";
 import { resolveTemplatePath } from "./template-resolver.js";
 import type {
 	BuildManifest,
@@ -385,22 +385,16 @@ export class DoculaBuilder {
 		if (this.options.githubPath) {
 			doculaData.github = await this.getGithubData(this.options.githubPath);
 		}
-		doculaData.documents = this.getDocuments(
-			`${doculaData.sitePath}/docs`,
-			doculaData,
-		);
+		const siteFiles = loadSiteFiles(doculaData.sitePath);
+		doculaData.documents = this.getDocuments(siteFiles, doculaData);
 		// Get the sections
-		doculaData.sections = this.getSections(
-			`${doculaData.sitePath}/docs`,
-			this.options,
-		);
+		doculaData.sections = this.getSections(siteFiles, this.options);
 
 		doculaData.hasDocuments = doculaData.documents?.length > 0;
 		doculaData.hasFeed = doculaData.hasDocuments;
 
 		// Get file-based changelog entries
-		const changelogPath = `${doculaData.sitePath}/changelog`;
-		const fileChangelogEntries = this.getChangelogEntries(changelogPath);
+		const fileChangelogEntries = this.getChangelogEntries(siteFiles);
 
 		// Check if a changelog template exists
 		const hasChangelogTemplate =
@@ -1182,12 +1176,7 @@ export class DoculaBuilder {
 
 		let editPageDocUrl: string | undefined;
 		if (data.editPageUrl) {
-			const docsRoot = path.join(data.sitePath, "docs");
-			const relativeFilePath = path
-				.relative(docsRoot, firstDocument.documentPath)
-				.split(path.sep)
-				.join("/");
-			editPageDocUrl = `${data.editPageUrl}/${relativeFilePath}`;
+			editPageDocUrl = `${data.editPageUrl}/${toDocsRelativePath(firstDocument.documentPath)}`;
 		}
 
 		const documentContent = await this._ecto.renderFromFile(
@@ -1252,12 +1241,7 @@ export class DoculaBuilder {
 				async (document): Promise<DoculaOutputFile> => {
 					let editPageDocUrl: string | undefined;
 					if (data.editPageUrl) {
-						const docsRoot = path.join(data.sitePath, "docs");
-						const relativeFilePath = path
-							.relative(docsRoot, document.documentPath)
-							.split(path.sep)
-							.join("/");
-						editPageDocUrl = `${data.editPageUrl}/${relativeFilePath}`;
+						editPageDocUrl = `${data.editPageUrl}/${toDocsRelativePath(document.documentPath)}`;
 					}
 
 					const docPageUrl = document.urlPath.replace(/\/index\.html$/, "/");
@@ -1306,12 +1290,8 @@ export class DoculaBuilder {
 		);
 	}
 
-	public getChangelogEntries(changelogPath: string): DoculaChangelogEntry[] {
-		return _getChangelogEntries(changelogPath, this._options);
-	}
-
-	public parseChangelogEntry(filePath: string): DoculaChangelogEntry {
-		return _parseChangelogEntry(filePath, this._options);
+	public getChangelogEntries(files: DoculaSiteFiles): DoculaChangelogEntry[] {
+		return _getChangelogEntries(files, this._options);
 	}
 
 	public generateChangelogPreview(
@@ -1355,24 +1335,17 @@ export class DoculaBuilder {
 	}
 
 	public getDocuments(
-		sitePath: string,
+		files: DoculaSiteFiles,
 		doculaData: DoculaData,
 	): DoculaDocument[] {
-		return _getDocuments(sitePath, doculaData, this._options);
-	}
-
-	public getDocumentInDirectory(
-		sitePath: string,
-		docsRootPath: string,
-	): DoculaDocument[] {
-		return _getDocumentInDirectory(sitePath, docsRootPath, this._options);
+		return _getDocuments(files, doculaData, this._options);
 	}
 
 	public getSections(
-		sitePath: string,
+		files: DoculaSiteFiles,
 		doculaOptions: DoculaOptions,
 	): DoculaSection[] {
-		return _getSections(sitePath, doculaOptions);
+		return _getSections(files, doculaOptions);
 	}
 
 	public mergeSectionWithOptions(
@@ -1380,9 +1353,5 @@ export class DoculaBuilder {
 		options: DoculaOptions,
 	): DoculaSection {
 		return _mergeSectionWithOptions(section, options);
-	}
-
-	public parseDocumentData(documentPath: string): DoculaDocument {
-		return _parseDocumentData(documentPath, this._options);
 	}
 }

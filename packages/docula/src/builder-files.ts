@@ -162,7 +162,7 @@ export function copyDocumentSiblingAssets(
 	}
 
 	for (const document of data.documents) {
-		const sourceDir = path.dirname(document.documentPath);
+		const sourceDir = path.dirname(`${data.sitePath}/${document.documentPath}`);
 		if (
 			!isPathWithinBasePath(
 				path.resolve(sourceDir),

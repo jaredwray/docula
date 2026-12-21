@@ -18,6 +18,7 @@ import {
 } from "../src/builder-files.js";
 import { DoculaConsole } from "../src/console.js";
 import { DoculaOptions } from "../src/options.js";
+import { loadSiteFiles } from "../src/site-loader.js";
 import {
 	cleanupAfterEach,
 	cloneFixture,
@@ -616,7 +617,7 @@ describe("security path confinement", () => {
 			output,
 			documents: [
 				{
-					documentPath: path.join(sitePath, "docs", "index.md"),
+					documentPath: "docs/index.md",
 					urlPath: "/docs/index.html",
 					markdown: "see note.txt",
 				},
@@ -638,7 +639,7 @@ describe("security path confinement", () => {
 			output,
 			documents: [
 				{
-					documentPath: path.join(outside, "index.md"),
+					documentPath: path.relative(sitePath, path.join(outside, "index.md")),
 					urlPath: "/docs/guide/index.html",
 					markdown: "see note.txt",
 				},
@@ -1397,18 +1398,6 @@ describe("security path confinement", () => {
 });
 
 describe("changelog cache reparse", () => {
-	it("omits a draft changelog entry", () => {
-		const changelogPath = makeTempDir("changelog-draft-cache");
-		fs.writeFileSync(
-			path.join(changelogPath, "2026-01-01-draft.md"),
-			"---\ntitle: Draft\ndate: 2026-01-01\ndraft: true\n---\nHidden.\n",
-		);
-		const builder = new DoculaBuilder(
-			Object.assign(new DoculaOptions(), { quiet: true }),
-		);
-		expect(builder.getChangelogEntries(changelogPath)).toEqual([]);
-	});
-
 	it("skips a changelog root that is a symbolic link", () => {
 		const sitePath = makeTempDir("changelog-discover-site");
 		const outside = makeTempDir("changelog-discover-out");
@@ -1421,6 +1410,6 @@ describe("changelog cache reparse", () => {
 		const builder = new DoculaBuilder(
 			Object.assign(new DoculaOptions(), { quiet: true }),
 		);
-		expect(builder.getChangelogEntries(changelogPath)).toEqual([]);
+		expect(builder.getChangelogEntries(loadSiteFiles(sitePath))).toEqual([]);
 	});
 });

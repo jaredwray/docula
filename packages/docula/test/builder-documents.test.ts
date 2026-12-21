@@ -7,9 +7,12 @@ import {
 	type DoculaSection,
 } from "../src/builder.js";
 import { DoculaOptions } from "../src/options.js";
+import { loadSiteFiles } from "../src/site-loader.js";
 import {
 	cleanupAfterEachBuildOnly,
 	cloneFixture,
+	getSiteChangelogEntry,
+	getSiteDocument,
 	makeTempDir,
 	setupGithubMock,
 } from "./test-helpers.js";
@@ -114,17 +117,6 @@ describe("DoculaBuilder - Documents", () => {
 				expect((error as Error).message).toBe("No templates found");
 			}
 		});
-		it("should get top level documents from mega fixtures", () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
-			const documentsPath = "test/fixtures/mega-page-site/docs";
-			const documents = builder.getDocumentInDirectory(
-				documentsPath,
-				documentsPath,
-			);
-			expect(documents.length).toBe(3);
-		});
 		it("should get all the documents from the mega fixtures", () => {
 			const builder = new DoculaBuilder(
 				Object.assign(new DoculaOptions(), { quiet: true }),
@@ -138,9 +130,12 @@ describe("DoculaBuilder - Documents", () => {
 				templatePath: "test/fixtures/template-example",
 				output: makeTempDir("sitemap-test"),
 			};
-			const documentsPath = "test/fixtures/mega-page-site/docs";
-			const documents = builder.getDocuments(documentsPath, doculaData);
+			const documents = builder.getDocuments(
+				loadSiteFiles("test/fixtures/mega-page-site"),
+				doculaData,
+			);
 			expect(documents.length).toBe(21);
+			expect(documents.filter((document) => document.isRoot).length).toBe(3);
 		});
 	});
 
@@ -169,14 +164,16 @@ describe("DoculaBuilder - Documents", () => {
 			const builder = new DoculaBuilder(
 				Object.assign(new DoculaOptions(), { quiet: true }),
 			);
-			const documentsPath = "test/fixtures/mega-page-site/docs";
 			const options = new DoculaOptions();
 			options.quiet = true;
 			options.sections = [
 				{ name: "Caching", path: "caching", order: 2 },
 				{ name: "Compression", path: "compression", order: 1 },
 			];
-			const sections = builder.getSections(documentsPath, options);
+			const sections = builder.getSections(
+				loadSiteFiles("test/fixtures/mega-page-site"),
+				options,
+			);
 			expect(sections.length).toBe(3);
 			expect(sections[0].name).toBe("Compression");
 			expect(sections[1].name).toBe("Caching");
@@ -190,7 +187,7 @@ describe("DoculaBuilder - Documents", () => {
 			const options = new DoculaOptions();
 			options.quiet = true;
 			const sections = builder.getSections(
-				"test/fixtures/multi-page-site/docs",
+				loadSiteFiles("test/fixtures/multi-page-site"),
 				options,
 			);
 			const sectionPaths = sections.map((s) => s.path);
@@ -204,7 +201,7 @@ describe("DoculaBuilder - Documents", () => {
 			const options = new DoculaOptions();
 			options.quiet = true;
 			const sections = builder.getSections(
-				"test/fixtures/multi-page-site/docs",
+				loadSiteFiles("test/fixtures/multi-page-site"),
 				options,
 			);
 			const sectionPaths = sections.map((s) => s.path);
@@ -343,7 +340,7 @@ describe("DoculaBuilder - Documents", () => {
 					content: "",
 					markdown: "",
 					generatedHtml: "",
-					documentPath: "/site/docs/bar/document.html",
+					documentPath: "docs/bar/document.html",
 					urlPath: "document",
 					isRoot: false,
 					lastModified: "2025-01-01",
@@ -422,8 +419,18 @@ describe("DoculaBuilder - Documents", () => {
 				Object.assign(new DoculaOptions(), { quiet: true }),
 			);
 
-			const documentsPath = "test/fixtures/empty.md";
-			const parsedDocument = builder.parseDocumentData(documentsPath);
+			const [parsedDocument] = builder.getDocuments(
+				new Map([
+					[
+						"docs/empty.md",
+						{
+							content: fs.readFileSync("test/fixtures/empty.md", "utf8"),
+							lastModified: "2026-01-01T00:00:00.000Z",
+						},
+					],
+				]),
+				makeDoculaData(),
+			);
 			expect(parsedDocument.generatedHtml).not.toContain("table-of-contents");
 		});
 
@@ -432,8 +439,18 @@ describe("DoculaBuilder - Documents", () => {
 				Object.assign(new DoculaOptions(), { quiet: true }),
 			);
 
-			const documentsPath = "test/fixtures/has-toc.md";
-			const parsedDocument = builder.parseDocumentData(documentsPath);
+			const [parsedDocument] = builder.getDocuments(
+				new Map([
+					[
+						"docs/has-toc.md",
+						{
+							content: fs.readFileSync("test/fixtures/has-toc.md", "utf8"),
+							lastModified: "2026-01-01T00:00:00.000Z",
+						},
+					],
+				]),
+				makeDoculaData(),
+			);
 			expect(parsedDocument.generatedHtml).toContain("table-of-contents");
 			expect(parsedDocument.generatedHtml).toContain("#overview");
 			expect(parsedDocument.generatedHtml).toContain("#details");
@@ -529,8 +546,10 @@ describe("DoculaBuilder - Documents", () => {
 			const builder = new DoculaBuilder(
 				Object.assign(new DoculaOptions(), { quiet: true }),
 			);
-			const doc = builder.parseDocumentData(
-				"test/fixtures/multi-page-site/docs/opengraph-doc.md",
+			const doc = getSiteDocument(
+				builder,
+				"test/fixtures/multi-page-site",
+				"docs/opengraph-doc.md",
 			);
 			expect(doc.ogTitle).toBe("Custom OG Title");
 			expect(doc.ogDescription).toBe("Custom OG Description");
@@ -541,8 +560,10 @@ describe("DoculaBuilder - Documents", () => {
 			const builder = new DoculaBuilder(
 				Object.assign(new DoculaOptions(), { quiet: true }),
 			);
-			const doc = builder.parseDocumentData(
-				"test/fixtures/multi-page-site/docs/front-matter.md",
+			const doc = getSiteDocument(
+				builder,
+				"test/fixtures/multi-page-site",
+				"docs/front-matter.md",
 			);
 			expect(doc.ogTitle).toBeUndefined();
 			expect(doc.ogDescription).toBeUndefined();
@@ -555,8 +576,10 @@ describe("DoculaBuilder - Documents", () => {
 			const builder = new DoculaBuilder(
 				Object.assign(new DoculaOptions(), { quiet: true }),
 			);
-			const doc = builder.parseDocumentData(
-				"test/fixtures/multi-page-site/docs/generics-doc.md",
+			const doc = getSiteDocument(
+				builder,
+				"test/fixtures/multi-page-site",
+				"docs/generics-doc.md",
 			);
 			expect(doc.generatedHtml).toContain("&#x3C;T>");
 			expect(doc.generatedHtml).toContain("&#x3C;");
@@ -577,9 +600,9 @@ describe("DoculaBuilder - Documents", () => {
 				output: makeTempDir("generics-test"),
 				hasDocuments: true,
 				sections: [],
-				documents: builder.getDocumentInDirectory(
-					"test/fixtures/multi-page-site/docs",
-					"test/fixtures/multi-page-site/docs",
+				documents: builder.getDocuments(
+					loadSiteFiles("test/fixtures/multi-page-site"),
+					makeDoculaData(),
 				),
 				templates: {
 					home: "home.hbs",
@@ -679,9 +702,9 @@ describe("DoculaBuilder - Documents", () => {
 				output: makeTempDir("nonascii-test"),
 				hasDocuments: true,
 				sections: [],
-				documents: builder.getDocumentInDirectory(
-					"test/fixtures/multi-page-site/docs",
-					"test/fixtures/multi-page-site/docs",
+				documents: builder.getDocuments(
+					loadSiteFiles("test/fixtures/multi-page-site"),
+					makeDoculaData(),
 				),
 				templates: {
 					home: "home.hbs",
@@ -735,15 +758,18 @@ describe("DoculaBuilder - Documents", () => {
 
 				hasDocuments: true,
 				sections: [{ name: "getting-started", path: "getting-started" }],
-				documents: builder.getDocuments("test/fixtures/multi-page-site/docs", {
-					...defaultPathFields,
-					siteUrl: "http://foo.com",
-					siteTitle: "docula",
-					siteDescription: "Beautiful Website for Your Projects",
-					sitePath: "test/fixtures/multi-page-site",
-					templatePath: "test/fixtures/template-example",
-					output: makeTempDir("docs-home-test"),
-				}),
+				documents: builder.getDocuments(
+					loadSiteFiles("test/fixtures/multi-page-site"),
+					{
+						...defaultPathFields,
+						siteUrl: "http://foo.com",
+						siteTitle: "docula",
+						siteDescription: "Beautiful Website for Your Projects",
+						sitePath: "test/fixtures/multi-page-site",
+						templatePath: "test/fixtures/template-example",
+						output: makeTempDir("docs-home-test"),
+					},
+				),
 				templates: {
 					home: "home.hbs",
 					docPage: "docs.hbs",
@@ -830,15 +856,18 @@ describe("DoculaBuilder - Documents", () => {
 
 				hasDocuments: true,
 				sections: [{ name: "getting-started", path: "getting-started" }],
-				documents: builder.getDocuments("test/fixtures/multi-page-site/docs", {
-					...defaultPathFields,
-					siteUrl: "http://foo.com",
-					siteTitle: "docula",
-					siteDescription: "Beautiful Website for Your Projects",
-					sitePath: "test/fixtures/multi-page-site",
-					templatePath: "test/fixtures/template-example",
-					output: makeTempDir("docs-home-precomputed-sidebar"),
-				}),
+				documents: builder.getDocuments(
+					loadSiteFiles("test/fixtures/multi-page-site"),
+					{
+						...defaultPathFields,
+						siteUrl: "http://foo.com",
+						siteTitle: "docula",
+						siteDescription: "Beautiful Website for Your Projects",
+						sitePath: "test/fixtures/multi-page-site",
+						templatePath: "test/fixtures/template-example",
+						output: makeTempDir("docs-home-precomputed-sidebar"),
+					},
+				),
 				sidebarItems: [],
 				templates: {
 					home: "home.hbs",
@@ -1150,8 +1179,10 @@ describe("DoculaBuilder - Documents", () => {
 			const builder = new DoculaBuilder(
 				Object.assign(new DoculaOptions(), { quiet: true }),
 			);
-			const doc = builder.parseDocumentData(
-				"test/fixtures/multi-page-site/docs/front-matter.md",
+			const doc = getSiteDocument(
+				builder,
+				"test/fixtures/multi-page-site",
+				"docs/front-matter.md",
 			);
 			expect(doc.lastModified).toBeDefined();
 			expect(doc.lastModified).toMatch(/^\d{4}-\d{2}-\d{2}$/);
@@ -1161,8 +1192,10 @@ describe("DoculaBuilder - Documents", () => {
 			const builder = new DoculaBuilder(
 				Object.assign(new DoculaOptions(), { quiet: true }),
 			);
-			const entry = builder.parseChangelogEntry(
-				"test/fixtures/changelog-site/changelog/2025-01-15-new-feature.md",
+			const entry = getSiteChangelogEntry(
+				builder,
+				"test/fixtures/changelog-site",
+				"2025-01-15-new-feature",
 			);
 			expect(entry.lastModified).toBeDefined();
 			expect(entry.lastModified).toMatch(/^\d{4}-\d{2}-\d{2}$/);

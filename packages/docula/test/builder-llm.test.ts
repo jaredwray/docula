@@ -7,6 +7,7 @@ import {
 } from "../src/builder-api.js";
 import * as builderUtils from "../src/builder-utils.js";
 import { DoculaOptions } from "../src/options.js";
+import { loadSiteFiles } from "../src/site-loader.js";
 import {
 	cleanupAfterEachBuildOnly,
 	makeTempDir,
@@ -60,7 +61,7 @@ describe("DoculaBuilder - LLM", () => {
 			};
 
 			data.documents = builder.getDocuments(
-				"test/fixtures/multi-page-site/docs",
+				loadSiteFiles("test/fixtures/multi-page-site"),
 				data,
 			);
 
