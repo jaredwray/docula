@@ -45,12 +45,17 @@ export type DoculaData = {
 	documents?: DoculaDocument[];
 	sidebarItems?: DoculaSection[];
 	announcement?: string;
+	/** The Markdown text of `announcement.md` in the site folder. */
+	announcementContent?: string;
 	hasApi?: boolean;
 	apiSpec?: ApiSpecData;
 	openApiSpecs?: DoculaOpenApiSpecEntry[];
 	changelogEntries?: DoculaChangelogEntry[];
 	hasReadme?: boolean;
+	/** The Markdown text of the project README that `autoReadme` found. */
 	readmeContent?: string;
+	/** The Markdown text of `README.md` in the site folder. */
+	siteReadmeContent?: string;
 	readmeMetadata?: {
 		description?: string;
 		keywords?: string[];
@@ -74,6 +79,10 @@ export type DoculaData = {
 	isGtag?: boolean;
 	googleTagManagerParams?: string;
 	enableLlmsTxt?: boolean;
+	/** The text of `llms.txt` in the site folder. It replaces the generated file. */
+	llmsTxtOverride?: string;
+	/** The text of `llms-full.txt` in the site folder. It replaces the generated file. */
+	llmsFullTxtOverride?: string;
 	enableSearch?: boolean;
 	hasFeed?: boolean;
 	lastModified?: string;

@@ -3887,45 +3887,23 @@ describe("DoculaBuilder", () => {
 			expect(html).toBe("");
 		});
 
-		it("buildReadmeSection reads README.md from the site path", async () => {
-			const sitePath = makeTempDir("readme-section");
+		it("build shows README.md and announcement.md of the site folder on the home page", async () => {
+			const sitePath = makeTempDir("readme-announcement-site");
+			const output = makeTempDir("readme-announcement-out");
 			fs.writeFileSync(`${sitePath}/README.md`, "# Hello\n\nWorld\n");
-			const builder = new DoculaBuilder();
-			const data: DoculaData = {
-				...defaultPathFields,
-				siteUrl: "http://example.com",
-				siteTitle: "Test",
-				siteDescription: "Test Description",
-				sitePath,
-				templatePath: "test/fixtures/template-example",
-				output: makeTempDir("readme-section-out"),
-			};
-
-			const html = await builder.buildReadmeSection(data);
-
-			expect(html).toContain("World");
-		});
-
-		it("buildAnnouncementSection renders announcement.md when present", async () => {
-			const sitePath = makeTempDir("announcement");
 			fs.writeFileSync(
 				`${sitePath}/announcement.md`,
 				"**Big news!** Read all about it.\n",
 			);
-			const builder = new DoculaBuilder();
-			const data: DoculaData = {
-				...defaultPathFields,
-				siteUrl: "http://example.com",
-				siteTitle: "Test",
-				siteDescription: "Test Description",
-				sitePath,
-				templatePath: "test/fixtures/template-example",
-				output: makeTempDir("announcement-out"),
-			};
+			const builder = new DoculaBuilder(
+				Object.assign(new DoculaOptions(), { quiet: true, sitePath, output }),
+			);
 
-			const announcement = await builder.buildAnnouncementSection(data);
+			await builder.build();
 
-			expect(announcement).toContain("Big news!");
+			const html = fs.readFileSync(`${output}/index.html`, "utf8");
+			expect(html).toContain("World");
+			expect(html).toContain("<strong>Big news!</strong>");
 		});
 
 		it("buildDocsPages throws when templates are missing", async () => {

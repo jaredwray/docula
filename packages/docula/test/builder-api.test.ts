@@ -7,7 +7,6 @@ import { DoculaBuilder, type DoculaData } from "../src/builder.js";
 import {
 	getSafeLocalOpenApiSpec,
 	getSafeLocalOpenApiSpecForSpec,
-	getSafeSiteOverrideFileContent,
 	renderAllApiPages,
 	renderApiContent,
 	renderCombinedApiContent,
@@ -807,50 +806,6 @@ describe("DoculaBuilder - API", () => {
 			} as DoculaData;
 			expect(resolveOpenApiSpecUrl(data)).toBe(
 				"http://foo.com/api/swagger.json",
-			);
-		});
-	});
-
-	describe("Docula Builder - getSafeSiteOverrideFileContent", () => {
-		it("returns undefined when candidate escapes the base path", async () => {
-			// fileName is typed as a literal union; cast to reach the traversal guard.
-			const result = await getSafeSiteOverrideFileContent(
-				makeTempDir("override-traversal"),
-				"../llms.txt" as "llms.txt",
-			);
-			expect(result).toBeUndefined();
-		});
-
-		it("returns undefined when the file does not exist", async () => {
-			const dir = makeTempDir("override-missing");
-			expect(
-				await getSafeSiteOverrideFileContent(dir, "llms.txt"),
-			).toBeUndefined();
-		});
-
-		it("returns undefined when the candidate is a directory", async () => {
-			const dir = makeTempDir("override-dir");
-			fs.mkdirSync(path.join(dir, "llms.txt"));
-			expect(
-				await getSafeSiteOverrideFileContent(dir, "llms.txt"),
-			).toBeUndefined();
-		});
-
-		it("returns undefined when the candidate is a symlink", async () => {
-			const dir = makeTempDir("override-symlink");
-			const target = path.join(dir, "real.txt");
-			fs.writeFileSync(target, "hello");
-			fs.symlinkSync(target, path.join(dir, "llms.txt"));
-			expect(
-				await getSafeSiteOverrideFileContent(dir, "llms.txt"),
-			).toBeUndefined();
-		});
-
-		it("returns file content for a valid override file", async () => {
-			const dir = makeTempDir("override-valid");
-			fs.writeFileSync(path.join(dir, "llms.txt"), "override body");
-			expect(await getSafeSiteOverrideFileContent(dir, "llms.txt")).toBe(
-				"override body",
 			);
 		});
 	});

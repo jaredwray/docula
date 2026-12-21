@@ -1,10 +1,7 @@
 import fs from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DoculaBuilder, type DoculaData } from "../src/builder.js";
-import {
-	getSafeLocalOpenApiSpec,
-	getSafeSiteOverrideFileContent,
-} from "../src/builder-api.js";
+import { getSafeLocalOpenApiSpec } from "../src/builder-api.js";
 import * as builderUtils from "../src/builder-utils.js";
 import { DoculaOptions } from "../src/options.js";
 import { loadSiteFiles } from "../src/site-loader.js";
@@ -462,229 +459,57 @@ describe("DoculaBuilder - LLM", () => {
 		});
 
 		it("should copy custom llms files when they exist in site path", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
 			const sitePath = makeTempDir("custom-llms-site");
 			const output = makeTempDir("custom-llms-output");
 			const customLlms = "# Custom llms.txt";
 			const customLlmsFull = "# Custom llms-full.txt";
-			const data: DoculaData = {
-				...defaultPathFields,
-				siteUrl: "http://foo.com",
-				siteTitle: "docula",
-				siteDescription: "Beautiful Website for Your Projects",
-				sitePath,
-				templatePath: "test/fixtures/template-example",
-				output,
-			};
+			fs.writeFileSync(`${sitePath}/README.md`, "# Site\n\nHome page.\n");
+			fs.writeFileSync(`${sitePath}/llms.txt`, customLlms);
+			fs.writeFileSync(`${sitePath}/llms-full.txt`, customLlmsFull);
 
-			await fs.promises.rm(sitePath, { recursive: true, force: true });
-			await fs.promises.rm(output, { recursive: true, force: true });
-			await fs.promises.mkdir(sitePath, { recursive: true });
-			await fs.promises.writeFile(`${sitePath}/llms.txt`, customLlms, "utf8");
-			await fs.promises.writeFile(
-				`${sitePath}/llms-full.txt`,
-				customLlmsFull,
-				"utf8",
+			const builder = new DoculaBuilder(
+				Object.assign(new DoculaOptions(), {
+					quiet: true,
+					sitePath,
+					output,
+					templatePath: "test/fixtures/template-example/",
+				}),
 			);
+			await builder.build();
 
-			try {
-				await builder.buildLlmsFiles(data);
-
-				const llms = await fs.promises.readFile(`${output}/llms.txt`, "utf8");
-				const llmsFull = await fs.promises.readFile(
-					`${output}/llms-full.txt`,
-					"utf8",
-				);
-
-				expect(llms).toBe(customLlms);
-				expect(llmsFull).toBe(customLlmsFull);
-			} finally {
-				await fs.promises.rm(sitePath, { recursive: true, force: true });
-				await fs.promises.rm(output, { recursive: true, force: true });
-			}
+			expect(fs.readFileSync(`${output}/llms.txt`, "utf8")).toBe(customLlms);
+			expect(fs.readFileSync(`${output}/llms-full.txt`, "utf8")).toBe(
+				customLlmsFull,
+			);
 		});
 
 		it("should ignore symbolic linked llms override files", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
 			const sitePath = makeTempDir("custom-llms-symlink-site");
 			const output = makeTempDir("custom-llms-symlink-output");
-			const externalLlmsPath = `${makeTempDir("custom-llms-symlink-source")}/source.txt`;
-			const externalLlmsFullPath = `${makeTempDir("custom-llms-symlink-source-full")}/source-full.txt`;
+			const outside = makeTempDir("custom-llms-symlink-source");
 			const externalMarker = "symlink-override-should-not-be-read";
-			const data: DoculaData = {
-				...defaultPathFields,
-				siteUrl: "http://foo.com",
-				siteTitle: "docula",
-				siteDescription: "Beautiful Website for Your Projects",
-				sitePath,
-				templatePath: "test/fixtures/template-example",
-				output,
-			};
+			fs.writeFileSync(`${sitePath}/README.md`, "# Site\n\nHome page.\n");
+			fs.writeFileSync(`${outside}/source.txt`, externalMarker);
+			fs.writeFileSync(`${outside}/source-full.txt`, externalMarker);
+			fs.symlinkSync(`${outside}/source.txt`, `${sitePath}/llms.txt`);
+			fs.symlinkSync(`${outside}/source-full.txt`, `${sitePath}/llms-full.txt`);
 
-			await fs.promises.rm(sitePath, { recursive: true, force: true });
-			await fs.promises.rm(output, { recursive: true, force: true });
-			await fs.promises.rm(externalLlmsPath, { recursive: true, force: true });
-			await fs.promises.rm(externalLlmsFullPath, {
-				recursive: true,
-				force: true,
-			});
-			await fs.promises.mkdir(sitePath, { recursive: true });
-			await fs.promises.writeFile(externalLlmsPath, externalMarker, "utf8");
-			await fs.promises.writeFile(externalLlmsFullPath, externalMarker, "utf8");
-			await fs.promises.symlink(
-				"../temp-custom-llms-symlink-source.txt",
-				`${sitePath}/llms.txt`,
-			);
-			await fs.promises.symlink(
-				"../temp-custom-llms-symlink-source-full.txt",
-				`${sitePath}/llms-full.txt`,
-			);
-
-			try {
-				await builder.buildLlmsFiles(data);
-
-				const llms = await fs.promises.readFile(`${output}/llms.txt`, "utf8");
-				const llmsFull = await fs.promises.readFile(
-					`${output}/llms-full.txt`,
-					"utf8",
-				);
-
-				expect(llms).toContain("# docula");
-				expect(llmsFull).toContain("# docula");
-				expect(llms).not.toContain(externalMarker);
-				expect(llmsFull).not.toContain(externalMarker);
-			} finally {
-				await fs.promises.rm(sitePath, { recursive: true, force: true });
-				await fs.promises.rm(output, { recursive: true, force: true });
-				await fs.promises.rm(externalLlmsPath, {
-					recursive: true,
-					force: true,
-				});
-				await fs.promises.rm(externalLlmsFullPath, {
-					recursive: true,
-					force: true,
-				});
-			}
-		});
-
-		it("should return undefined when override candidate path fails boundary check", async () => {
 			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
-			const sitePath = makeTempDir("override-boundary-check");
-			const output = makeTempDir("override-boundary-check-output");
-
-			await fs.promises.rm(sitePath, { recursive: true, force: true });
-			await fs.promises.mkdir(sitePath, { recursive: true });
-			await fs.promises.writeFile(
-				`${sitePath}/llms.txt`,
-				"# marker-should-not-be-used",
-				"utf8",
-			);
-
-			vi.spyOn(builderUtils, "isPathWithinBasePath").mockReturnValue(false);
-
-			try {
-				const data: DoculaData = {
-					...defaultPathFields,
-					siteUrl: "http://foo.com",
-					siteTitle: "docula",
-					siteDescription: "Beautiful Website for Your Projects",
+				Object.assign(new DoculaOptions(), {
+					quiet: true,
 					sitePath,
-					templatePath: "test/fixtures/template-example",
 					output,
-				};
-				await fs.promises.rm(data.output, { recursive: true, force: true });
-
-				await builder.buildLlmsFiles(data);
-
-				const llms = await fs.promises.readFile(
-					`${data.output}/llms.txt`,
-					"utf8",
-				);
-				expect(llms).toContain("# docula");
-				expect(llms).not.toContain("marker-should-not-be-used");
-			} finally {
-				await fs.promises.rm(sitePath, { recursive: true, force: true });
-				await fs.promises.rm(output, {
-					recursive: true,
-					force: true,
-				});
-			}
-		});
-
-		it("should return undefined when override realpath lookup fails", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
+					templatePath: "test/fixtures/template-example/",
+				}),
 			);
-			const sitePath = makeTempDir("override-realpath-fail");
-			const output = makeTempDir("override-realpath-fail-output");
+			await builder.build();
 
-			await fs.promises.rm(sitePath, { recursive: true, force: true });
-			await fs.promises.mkdir(sitePath, { recursive: true });
-			await fs.promises.writeFile(
-				`${sitePath}/llms.txt`,
-				"# marker-should-not-be-used",
-				"utf8",
-			);
-
-			vi.spyOn(fs.promises, "realpath").mockRejectedValue(
-				new Error("realpath failed"),
-			);
-
-			try {
-				const data: DoculaData = {
-					...defaultPathFields,
-					siteUrl: "http://foo.com",
-					siteTitle: "docula",
-					siteDescription: "Beautiful Website for Your Projects",
-					sitePath,
-					templatePath: "test/fixtures/template-example",
-					output,
-				};
-				await fs.promises.rm(data.output, { recursive: true, force: true });
-
-				await builder.buildLlmsFiles(data);
-
-				const llms = await fs.promises.readFile(
-					`${data.output}/llms.txt`,
-					"utf8",
-				);
-				expect(llms).toContain("# docula");
-				expect(llms).not.toContain("marker-should-not-be-used");
-			} finally {
-				await fs.promises.rm(sitePath, { recursive: true, force: true });
-				await fs.promises.rm(output, {
-					recursive: true,
-					force: true,
-				});
-			}
-		});
-
-		it("should return undefined when override realpath escapes base path", async () => {
-			const sitePath = makeTempDir("override-realpath-escape");
-
-			await fs.promises.rm(sitePath, { recursive: true, force: true });
-			await fs.promises.mkdir(sitePath, { recursive: true });
-			await fs.promises.writeFile(`${sitePath}/llms.txt`, "# marker", "utf8");
-
-			vi.spyOn(builderUtils, "isPathWithinBasePath")
-				.mockImplementationOnce(() => true)
-				.mockImplementationOnce(() => false);
-
-			try {
-				const content = await getSafeSiteOverrideFileContent(
-					sitePath,
-					"llms.txt",
-				);
-				expect(content).toBeUndefined();
-			} finally {
-				await fs.promises.rm(sitePath, { recursive: true, force: true });
-			}
+			const llms = fs.readFileSync(`${output}/llms.txt`, "utf8");
+			const llmsFull = fs.readFileSync(`${output}/llms-full.txt`, "utf8");
+			expect(llms).toContain("# docula");
+			expect(llmsFull).toContain("# docula");
+			expect(llms).not.toContain(externalMarker);
+			expect(llmsFull).not.toContain(externalMarker);
 		});
 
 		it("should return undefined when OpenAPI realpath lookup fails", async () => {
