@@ -228,12 +228,11 @@ export class DoculaBuilder {
 		// present in the site path. The README is rendered in place without
 		// being copied into sitePath.
 		const autoReadmeResult = await this.autoReadme();
-		const siteReadmeExists =
-			!autoReadmeResult &&
-			isConfinedRegularFile(
-				path.join(this.options.sitePath, "README.md"),
-				this.options.sitePath,
-			);
+
+		// Read the text files of the site one time
+		const siteFiles = loadSiteFiles(this.options.sitePath);
+		const siteReadmeContent = siteFiles.get("README.md")?.content;
+		const siteReadmeExists = siteReadmeContent !== undefined;
 
 		// Set the site options
 		const doculaData: DoculaData = {
@@ -247,6 +246,8 @@ export class DoculaBuilder {
 			sections: this.options.sections,
 			hasReadme: siteReadmeExists || autoReadmeResult !== undefined,
 			readmeContent: autoReadmeResult?.content,
+			siteReadmeContent,
+			announcementContent: siteFiles.get("announcement.md")?.content,
 			themeMode: this.options.themeMode,
 			cookieAuth: this.options.cookieAuth,
 			headerLinks: this.options.headerLinks,
@@ -257,6 +258,8 @@ export class DoculaBuilder {
 				this.options.googleTagManagerEnv,
 			),
 			enableLlmsTxt: this.options.enableLlmsTxt,
+			llmsTxtOverride: siteFiles.get("llms.txt")?.content,
+			llmsFullTxtOverride: siteFiles.get("llms-full.txt")?.content,
 			homeUrl: this.options.homeUrl,
 			baseUrl: this.options.baseUrl,
 			docsPath: this.options.docsPath,
@@ -385,7 +388,6 @@ export class DoculaBuilder {
 		if (this.options.githubPath) {
 			doculaData.github = await this.getGithubData(this.options.githubPath);
 		}
-		const siteFiles = loadSiteFiles(doculaData.sitePath);
 		doculaData.documents = this.getDocuments(siteFiles, doculaData);
 		// Get the sections
 		doculaData.sections = this.getSections(siteFiles, this.options);
@@ -484,10 +486,7 @@ export class DoculaBuilder {
 				);
 				if (doculaData.hasReadme && !doculaData.hasDocuments) {
 					const readmeForEnrichment =
-						doculaData.readmeContent ??
-						(siteReadmeExists
-							? fs.readFileSync(`${this._options.sitePath}/README.md`, "utf8")
-							: undefined);
+						doculaData.readmeContent ?? doculaData.siteReadmeContent;
 					doculaData.readmeMetadata = await enrichReadme(
 						readmeForEnrichment,
 						aiModel,
@@ -1200,17 +1199,11 @@ export class DoculaBuilder {
 			// duplicate the site title already present in the <title> tag.
 			const content = data.readmeContent.replace(/^\s*#\s+[^\r\n]*[\r\n]*/, "");
 			htmlReadme = await new Writr(content, writrOptions).render();
-		} else if (
-			isConfinedRegularFile(
-				path.join(data.sitePath, "README.md"),
-				data.sitePath,
-			)
-		) {
-			const readmeContent = fs.readFileSync(
-				`${data.sitePath}/README.md`,
-				"utf8",
-			);
-			htmlReadme = await new Writr(readmeContent, writrOptions).render();
+		} else if (data.siteReadmeContent !== undefined) {
+			htmlReadme = await new Writr(
+				data.siteReadmeContent,
+				writrOptions,
+			).render();
 		}
 
 		return htmlReadme;
@@ -1219,10 +1212,8 @@ export class DoculaBuilder {
 	public async buildAnnouncementSection(
 		data: DoculaData,
 	): Promise<string | undefined> {
-		const announcementPath = `${data.sitePath}/announcement.md`;
-		if (isConfinedRegularFile(announcementPath, data.sitePath)) {
-			const announcementContent = fs.readFileSync(announcementPath, "utf8");
-			return new Writr(announcementContent, writrOptions).render();
+		if (data.announcementContent !== undefined) {
+			return new Writr(data.announcementContent, writrOptions).render();
 		}
 
 		return undefined;

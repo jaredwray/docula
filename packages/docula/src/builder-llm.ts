@@ -2,7 +2,6 @@ import { Writr, type WritrOptions } from "writr";
 import {
 	getSafeLocalOpenApiSpec,
 	getSafeLocalOpenApiSpecForSpec,
-	getSafeSiteOverrideFileContent,
 	resolveOpenApiSpecUrl,
 	resolveSpecUrl,
 } from "./builder-api.js";
@@ -30,20 +29,11 @@ export async function renderLlmsFiles(
 		return [];
 	}
 
-	const llmsOverrideContent = await getSafeSiteOverrideFileContent(
-		data.sitePath,
-		"llms.txt",
-	);
-	const llmsFullOverrideContent = await getSafeSiteOverrideFileContent(
-		data.sitePath,
-		"llms-full.txt",
-	);
-
-	const llmsContent = llmsOverrideContent ?? generateLlmsIndexContent(data);
+	const llmsContent = data.llmsTxtOverride ?? generateLlmsIndexContent(data);
 	console.fileBuilt("llms.txt");
 
 	const llmsFullContent =
-		llmsFullOverrideContent ?? (await generateLlmsFullContent(data));
+		data.llmsFullTxtOverride ?? (await generateLlmsFullContent(data));
 	console.fileBuilt("llms-full.txt");
 
 	return [

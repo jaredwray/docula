@@ -458,18 +458,6 @@ describe("DoculaBuilder - Documents", () => {
 	});
 
 	describe("Build Readme Section", () => {
-		it("should build the readme section", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
-			const data = makeDoculaData();
-			data.sitePath = "test/fixtures/single-page-site";
-
-			const result = await builder.buildReadmeSection(data);
-
-			expect(result).toBeTruthy();
-		});
-
 		it("should strip leading h1 from autoReadme content", async () => {
 			const builder = new DoculaBuilder(
 				Object.assign(new DoculaOptions(), { quiet: true }),
@@ -491,14 +479,14 @@ describe("DoculaBuilder - Documents", () => {
 			);
 			const data = {
 				...makeDoculaData(),
-				sitePath: "test/fixtures/single-page-site",
 				readmeContent: undefined,
+				siteReadmeContent: "# Site Title\n\nSite body content.",
 			};
 
 			const result = await builder.buildReadmeSection(data);
 
-			expect(result).toBeTruthy();
 			expect(result).toContain("<h1");
+			expect(result).toContain("Site body content");
 		});
 	});
 
@@ -519,25 +507,15 @@ describe("DoculaBuilder - Documents", () => {
 			const builder = new DoculaBuilder(
 				Object.assign(new DoculaOptions(), { quiet: true }),
 			);
-			const data = makeDoculaData();
-			data.sitePath = makeTempDir("announcement-site");
+			const data = {
+				...makeDoculaData(),
+				announcementContent: "**Important:** This is an announcement!",
+			};
 
-			// Create temporary announcement site
-			await fs.promises.mkdir(data.sitePath, { recursive: true });
-			await fs.promises.writeFile(
-				`${data.sitePath}/announcement.md`,
-				"**Important:** This is an announcement!",
-			);
+			const result = await builder.buildAnnouncementSection(data);
 
-			try {
-				const result = await builder.buildAnnouncementSection(data);
-
-				expect(result).toBeTruthy();
-				expect(result).toContain("<strong>Important:</strong>");
-				expect(result).toContain("This is an announcement!");
-			} finally {
-				await fs.promises.rm(data.sitePath, { recursive: true, force: true });
-			}
+			expect(result).toContain("<strong>Important:</strong>");
+			expect(result).toContain("This is an announcement!");
 		});
 	});
 

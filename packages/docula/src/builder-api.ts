@@ -42,47 +42,6 @@ export function resolveLocalOpenApiPath(data: DoculaData): string | undefined {
 	return resolveLocalOpenApiPathForSpec(data, specUrl);
 }
 
-export async function getSafeSiteOverrideFileContent(
-	sitePath: string,
-	fileName: "llms.txt" | "llms-full.txt",
-): Promise<string | undefined> {
-	const resolvedSitePath = path.resolve(sitePath);
-	const candidatePath = path.resolve(sitePath, fileName);
-
-	if (!isPathWithinBasePath(candidatePath, resolvedSitePath)) {
-		return undefined;
-	}
-
-	let candidateStats: fs.Stats;
-	try {
-		candidateStats = await fs.promises.lstat(candidatePath);
-	} catch {
-		return undefined;
-	}
-
-	// Do not follow symbolic links for site-level llms override files.
-	if (!candidateStats.isFile() || candidateStats.isSymbolicLink()) {
-		return undefined;
-	}
-
-	let realSitePath: string;
-	let realCandidatePath: string;
-	try {
-		realSitePath = await fs.promises.realpath(resolvedSitePath);
-		realCandidatePath = await fs.promises.realpath(candidatePath);
-	} catch {
-		/* v8 ignore next -- realpath only throws on ENOENT/race after a successful lstat; defensive -- @preserve */
-		return undefined;
-	}
-
-	/* v8 ignore next 3 -- llms override uses a fixed single-component filename, so no intermediate symlink can make a regular file's realpath escape the (consistently resolved) site path; defensive TOCTOU guard -- @preserve */
-	if (!isPathWithinBasePath(realCandidatePath, realSitePath)) {
-		return undefined;
-	}
-
-	return fs.promises.readFile(realCandidatePath, "utf8");
-}
-
 export async function getSafeLocalOpenApiSpec(
 	data: DoculaData,
 ): Promise<{ sourcePath: string; content: string } | undefined> {
