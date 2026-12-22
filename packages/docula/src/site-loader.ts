@@ -56,6 +56,38 @@ export function loadSiteFiles(sitePath: string): DoculaSiteFiles {
 }
 
 /**
+ * Find the file that gives the favicon of the site. A `favicon.ico` file has
+ * priority. Without it, the site uses its logo as the favicon.
+ */
+export function findFaviconFile(sitePath: string): string | undefined {
+	return ["favicon.ico", "logo.svg", "logo.png"].find((name) =>
+		isConfinedRegularFile(`${sitePath}/${name}`, sitePath),
+	);
+}
+
+/**
+ * Find `api/swagger.json` and the `swagger.json` file in each folder of
+ * `api`. Each path is relative to the site folder. The function also finds a
+ * symbolic link, so the caller must do its own check before it reads a file.
+ */
+export function findSwaggerFiles(sitePath: string): string[] {
+	const files = ["api/swagger.json"];
+	try {
+		for (const entry of fs.readdirSync(`${sitePath}/api`, {
+			withFileTypes: true,
+		})) {
+			if (entry.isDirectory()) {
+				files.push(`api/${entry.name}/swagger.json`);
+			}
+		}
+	} catch {
+		// The site has no api folder.
+	}
+
+	return files.filter((file) => fs.existsSync(`${sitePath}/${file}`));
+}
+
+/**
  * Read the local spec file that a spec URL names. The function returns
  * `undefined` for a remote URL, for a symbolic link, and for a path that
  * leaves the site folder.
@@ -80,7 +112,6 @@ export function loadOpenApiSpecFile(
 
 	return {
 		path: toPosixPath(path.relative(resolvedSitePath, filePath)),
-		realPath: fs.realpathSync(filePath),
 		content: fs.readFileSync(filePath, "utf8").trim(),
 	};
 }

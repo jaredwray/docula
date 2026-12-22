@@ -18,10 +18,7 @@ import {
 	recordsEqual,
 	saveBuildManifest,
 } from "../src/builder-cache.js";
-import {
-	copyPublicDirectory,
-	mergeTemplateOverrides,
-} from "../src/builder-files.js";
+import { mergeTemplateOverrides } from "../src/builder-files.js";
 import { escapeXml } from "../src/builder-utils.js";
 import { DoculaOptions } from "../src/options.js";
 import { loadSiteFiles } from "../src/site-loader.js";
@@ -1114,7 +1111,7 @@ describe("DoculaBuilder", () => {
 					messages.push(stripAnsi(message as string));
 				};
 
-				await builder.build();
+				expect(await builder.build()).toBeUndefined();
 
 				expect(
 					messages.some((m) =>
@@ -1368,6 +1365,65 @@ describe("DoculaBuilder", () => {
 			}
 		});
 
+		it("should return each file that is in the output directory", async () => {
+			const sitePath = cloneFixture("test/fixtures/single-page-site");
+			const output = makeTempDir("build-result-output");
+			fs.cpSync("test/fixtures/multi-api-site/api", `${sitePath}/api`, {
+				recursive: true,
+			});
+			fs.cpSync(
+				"test/fixtures/changelog-site/changelog",
+				`${sitePath}/changelog`,
+				{ recursive: true },
+			);
+			// A folder with the name of an asset is not an asset
+			fs.mkdirSync(`${sitePath}/logo.png`);
+			fs.writeFileSync(`${sitePath}/public/llms.txt`, "PUBLIC");
+			const builder = new DoculaBuilder(
+				Object.assign(new DoculaOptions(), { quiet: true, sitePath, output }),
+			);
+
+			const build = await builder.build();
+
+			expect(build?.data.changelogEntries?.length).toBeGreaterThan(0);
+			const files = new Map(build?.files.map((file) => [file.path, file]));
+			const outputPaths = fs
+				.readdirSync(output, { recursive: true, withFileTypes: true })
+				.filter((entry) => entry.isFile())
+				.map((entry) =>
+					path.relative(output, path.join(entry.parentPath, entry.name)),
+				);
+			expect([...files.keys()].sort()).toEqual(outputPaths.sort());
+			// A public file does not replace the LLM files
+			expect(fs.readFileSync(`${output}/llms.txt`, "utf8")).not.toBe("PUBLIC");
+			for (const [filePath, file] of files) {
+				if ("content" in file) {
+					expect(fs.readFileSync(`${output}/${filePath}`, "utf8")).toBe(
+						file.content,
+					);
+				}
+			}
+		});
+
+		it("should not change the output directory when a page does not render", async () => {
+			const sitePath = cloneFixture("test/fixtures/single-page-site");
+			const output = `${makeTempDir("render-error")}/dist`;
+			const templatePath = cloneFixture("test/fixtures/template-example");
+			fs.writeFileSync(`${templatePath}/home.hbs`, "{{> missing-partial}}");
+			const builder = new DoculaBuilder(
+				Object.assign(new DoculaOptions(), {
+					quiet: true,
+					sitePath,
+					output,
+					templatePath,
+				}),
+			);
+
+			await expect(builder.build()).rejects.toThrow("missing-partial");
+
+			expect(fs.existsSync(output)).toBe(false);
+		});
+
 		it("should skip unchanged asset copies", async () => {
 			const sitePath = makeTempDir("diff-build-asset-skip");
 			const output = `${sitePath}/dist`;
@@ -1384,12 +1440,24 @@ describe("DoculaBuilder", () => {
 				const builder = new DoculaBuilder(options);
 				builder.console.quiet = true;
 
+				fs.mkdirSync(`${sitePath}/public`);
+				fs.writeFileSync(`${sitePath}/public/hello.txt`, "hello");
+				fs.writeFileSync(`${sitePath}/public/gone.txt`, "gone");
+				fs.writeFileSync(`${sitePath}/public/edited.txt`, "before");
+
 				// First build
 				await builder.build();
 
-				// Record mtime of a copied asset
-				const faviconPath = `${output}/favicon.ico`;
-				const mtime1 = fs.statSync(faviconPath).mtimeMs;
+				// Record the mtime of a site asset, a template asset and a public file
+				const [templateCss] = fs.readdirSync(`${options.templatePath}/css`);
+				const copies = ["favicon.ico", `css/${templateCss}`, "hello.txt"];
+				const getTimes = () =>
+					copies.map((file) => fs.statSync(`${output}/${file}`).mtimeMs);
+				const times = getTimes();
+
+				// An asset that is not in the output must come back
+				fs.rmSync(`${output}/gone.txt`);
+				fs.writeFileSync(`${sitePath}/public/edited.txt`, "after");
 
 				// Wait a small amount to ensure mtime would differ if re-copied
 				await new Promise((resolve) => {
@@ -1401,11 +1469,18 @@ describe("DoculaBuilder", () => {
 					`${sitePath}/docs/index.md`,
 					"---\ntitle: Changed\norder: 1\n---\n# Changed\nNew.",
 				);
+				const fileCopied = vi.spyOn(builder.console, "fileCopied");
 				await builder.build();
 
-				const mtime2 = fs.statSync(faviconPath).mtimeMs;
-				// Asset should NOT have been re-copied
-				expect(mtime2).toBe(mtime1);
+				// The build must not copy an unchanged asset again
+				expect(getTimes()).toEqual(times);
+				expect(fileCopied.mock.calls.flat()).toEqual([
+					"css/",
+					"edited.txt",
+					"gone.txt",
+				]);
+				expect(fs.existsSync(`${output}/gone.txt`)).toBe(true);
+				expect(fs.readFileSync(`${output}/edited.txt`, "utf8")).toBe("after");
 			} finally {
 				fs.rmSync(sitePath, { recursive: true, force: true });
 			}
@@ -1757,74 +1832,6 @@ describe("DoculaBuilder", () => {
 			}
 		});
 
-		it("should skip copying unchanged public folder files when hashes match", () => {
-			const sitePath = makeTempDir("public-diff-skip");
-			const publicPath = `${sitePath}/public`;
-			const outputPath = `${sitePath}/output`;
-
-			try {
-				const builder = new DoculaBuilder({
-					quiet: true,
-				} as DoculaBuilderOptions);
-
-				// Create a public folder with a file
-				fs.mkdirSync(publicPath, { recursive: true });
-				fs.writeFileSync(`${publicPath}/hello.txt`, "hello world");
-
-				// First copy — populates currentAssets and copies the file
-				const currentAssets: Record<string, string> = {};
-				copyPublicDirectory(
-					builder.console,
-					testHash,
-					publicPath,
-					outputPath,
-					publicPath,
-					path.resolve(outputPath),
-					{},
-					currentAssets,
-				);
-				expect(fs.existsSync(`${outputPath}/hello.txt`)).toBe(true);
-				expect(currentAssets["public/hello.txt"]).toBeDefined();
-
-				// Capture console messages for second copy
-				const consoleLog = console.log;
-				const consoleMessages: string[] = [];
-				console.log = (message) => {
-					consoleMessages.push(message as string);
-				};
-
-				try {
-					// Second copy with same hashes as previousAssets — should skip
-					const secondAssets: Record<string, string> = {};
-					copyPublicDirectory(
-						builder.console,
-						testHash,
-						publicPath,
-						outputPath,
-						publicPath,
-						path.resolve(outputPath),
-						currentAssets,
-						secondAssets,
-					);
-
-					// Hash should still be recorded
-					expect(secondAssets["public/hello.txt"]).toBe(
-						currentAssets["public/hello.txt"],
-					);
-
-					// File should NOT have been logged as copied
-					const copyMessages = consoleMessages.filter((msg) =>
-						stripAnsi(msg).includes("hello.txt"),
-					);
-					expect(copyMessages.length).toBe(0);
-				} finally {
-					console.log = consoleLog;
-				}
-			} finally {
-				fs.rmSync(sitePath, { recursive: true, force: true });
-			}
-		});
-
 		it("should not log anything when public folder does not exist", async () => {
 			const options = new DoculaOptions();
 			options.output = makeTempDir("no-public-folder-test");
@@ -1882,6 +1889,9 @@ describe("DoculaBuilder", () => {
 			};
 
 			try {
+				await builder.build();
+				// The second build finds the output of the first build in public
+				await fs.promises.writeFile(`${tempSitePath}/README.md`, "# Changed");
 				await builder.build();
 
 				// Verify build completed (didn't hang from infinite recursion)

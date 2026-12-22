@@ -8,8 +8,6 @@ import type { DoculaOpenGraph } from "./options.js";
 export type DoculaOpenApiSpecFile = {
 	/** The path of the file. The path is relative to the site folder. */
 	path: string;
-	/** The real path of the file on the disk. */
-	realPath: string;
 	/** The text of the file, without the white space at its start and end. */
 	content: string;
 };

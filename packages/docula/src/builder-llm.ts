@@ -1,11 +1,7 @@
 import { Writr, type WritrOptions } from "writr";
 import { resolveOpenApiSpecUrl, resolveSpecUrl } from "./builder-api.js";
 import type { DoculaOutputFile } from "./builder-output.js";
-import {
-	buildAbsoluteSiteUrl,
-	normalizePathForUrl,
-	toPosixPath,
-} from "./builder-utils.js";
+import { buildAbsoluteSiteUrl, normalizePathForUrl } from "./builder-utils.js";
 import type { DoculaConsole } from "./console.js";
 import type { DoculaOptions } from "./options.js";
 import type { DoculaData } from "./types.js";
@@ -156,31 +152,26 @@ export async function generateLlmsFullContent(
 			lines.push(`### ${spec.name}`);
 			lines.push("");
 
+			lines.push(`OpenAPI Spec URL: ${resolveSpecUrl(data, spec)}`);
 			if (spec.file) {
-				lines.push(`OpenAPI Spec Source: ${toPosixPath(spec.file.realPath)}`);
 				lines.push("");
 				/* v8 ignore next -- @preserve */
 				lines.push(spec.file.content || "_No content_");
-				/* v8 ignore next 3 -- @preserve */
-			} else {
-				/* v8 ignore next -- @preserve */
-				lines.push(`OpenAPI Spec URL: ${resolveSpecUrl(data, spec.url)}`);
 			}
 		}
 	} else if (data.hasApi) {
 		lines.push("");
 
+		const openApiSpecUrl = resolveOpenApiSpecUrl(data);
+		if (openApiSpecUrl) {
+			lines.push(`OpenAPI Spec URL: ${openApiSpecUrl}`);
+		}
+
 		const specFile = data.openApiSpecs?.[0]?.file;
 		if (specFile) {
-			lines.push(`OpenAPI Spec Source: ${toPosixPath(specFile.realPath)}`);
 			lines.push("");
 			/* v8 ignore next -- @preserve */
 			lines.push(specFile.content || "_No content_");
-		} else {
-			const openApiSpecUrl = resolveOpenApiSpecUrl(data);
-			if (openApiSpecUrl) {
-				lines.push(`OpenAPI Spec URL: ${openApiSpecUrl}`);
-			}
 		}
 	} else {
 		lines.push("- Not available.");

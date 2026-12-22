@@ -74,13 +74,8 @@ function parseChangelogEntry(
 	const tag = matterData.tag as string | undefined;
 	const tagClass = tag ? tag.toLowerCase().replace(/\s+/g, "-") : undefined;
 
-	// Handle date as Date object or string
-	let dateString = "";
-	if (matterData.date instanceof Date) {
-		dateString = matterData.date.toISOString().split("T")[0];
-	} else if (matterData.date) {
-		dateString = String(matterData.date);
-	}
+	// Writr gives a front matter date as text
+	const dateString = matterData.date ? String(matterData.date) : "";
 
 	// Format date for display; fall back to raw string for unparseable dates
 	let formattedDate = dateString;
