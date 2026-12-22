@@ -3,7 +3,11 @@ import { Writr, type WritrOptions } from "writr";
 import { type ApiSpecData, parseOpenApiSpec } from "./api-parser.js";
 import { type DoculaOutputFile, toOutputPath } from "./builder-output.js";
 import { resolveJsonLd, resolveOpenGraphData } from "./builder-seo.js";
-import { buildAbsoluteSiteUrl, isRemoteUrl } from "./builder-utils.js";
+import {
+	buildAbsoluteSiteUrl,
+	buildUrlPath,
+	isRemoteUrl,
+} from "./builder-utils.js";
 import { safeFetch } from "./safe-fetch.js";
 import type { DoculaData, DoculaOpenApiSpecEntry } from "./types.js";
 
@@ -12,27 +16,42 @@ const writrOptions: WritrOptions = {
 	throwOnEmptyListeners: false,
 };
 
-export function resolveOpenApiSpecUrl(data: DoculaData): string | undefined {
-	const specUrl = data.openApiSpecs?.[0]?.url;
-	if (!specUrl) {
-		return undefined;
+/**
+ * Give the path of the published copy of a local spec file. The path is
+ * relative to the output directory. The copy always has the name
+ * `swagger.json`, and it is in the folder that the spec URL names.
+ */
+function toSpecOutputPath(specUrl: string): string {
+	const urlDir = specUrl.replace(/[?#].*$/, "").replace(/\/[^/]+$/, "");
+	return toOutputPath(urlDir, "swagger.json");
+}
+
+/**
+ * Give the absolute URL of a spec. For a local spec file, it is the URL of
+ * the published copy.
+ */
+export function resolveSpecUrl(
+	data: DoculaData,
+	spec: DoculaOpenApiSpecEntry,
+): string {
+	if (spec.file) {
+		return buildAbsoluteSiteUrl(
+			data.siteUrl,
+			buildUrlPath(data.baseUrl, toSpecOutputPath(spec.url)),
+		);
 	}
 
-	if (isRemoteUrl(specUrl)) {
-		return specUrl;
+	if (isRemoteUrl(spec.url)) {
+		return spec.url;
 	}
 
-	const normalizedPath = specUrl.startsWith("/") ? specUrl : `/${specUrl}`;
+	const normalizedPath = spec.url.startsWith("/") ? spec.url : `/${spec.url}`;
 	return buildAbsoluteSiteUrl(data.siteUrl, normalizedPath);
 }
 
-export function resolveSpecUrl(data: DoculaData, specUrl: string): string {
-	if (isRemoteUrl(specUrl)) {
-		return specUrl;
-	}
-
-	const normalizedPath = specUrl.startsWith("/") ? specUrl : `/${specUrl}`;
-	return buildAbsoluteSiteUrl(data.siteUrl, normalizedPath);
+export function resolveOpenApiSpecUrl(data: DoculaData): string | undefined {
+	const spec = data.openApiSpecs?.[0];
+	return spec?.url ? resolveSpecUrl(data, spec) : undefined;
 }
 
 async function parseAndRenderSpec(
@@ -102,10 +121,8 @@ async function renderCombinedApi(
 	}> = [];
 	for (const spec of specs) {
 		if (spec.file) {
-			// Derive the output directory from the URL's parent path
-			const urlDir = spec.url.replace(/[?#].*$/, "").replace(/\/[^/]+$/, "");
 			specFiles.push({
-				path: toOutputPath(urlDir, "swagger.json"),
+				path: toSpecOutputPath(spec.url),
 				source: spec.file.path,
 			});
 		}
@@ -114,7 +131,7 @@ async function renderCombinedApi(
 		apiSpecs.push({
 			specName: spec.name,
 			apiSpec,
-			specUrl: resolveSpecUrl(data, spec.url),
+			specUrl: resolveSpecUrl(data, spec),
 		});
 	}
 

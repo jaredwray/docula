@@ -23,6 +23,7 @@ Docula generates two LLM-focused files in the output directory by default:
 - Site title and description
 - Full markdown body for each docs page
 - Full markdown body for each changelog entry
+- The URL of each OpenAPI spec
 - Full local OpenAPI spec text when available (for example `site/api/swagger.json`)
 
 If `openApiUrl` points to a remote URL, `/llms-full.txt` includes only the URL reference instead of fetching content over the network.

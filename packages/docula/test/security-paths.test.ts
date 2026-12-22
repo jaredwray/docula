@@ -628,10 +628,14 @@ describe("security path confinement", () => {
 	});
 
 	it("does not copy a sibling asset from a document path outside the site", () => {
-		const sitePath = makeTempDir("sibling-out-site");
-		const outside = makeTempDir("sibling-out-dir");
+		const root = makeTempDir("sibling-out");
+		const sitePath = path.join(root, "site");
 		const output = makeTempDir("sibling-out-output");
-		fs.writeFileSync(path.join(outside, "note.txt"), "SIBLING_OUT_LEAK");
+		fs.mkdirSync(path.join(sitePath, "docs"), { recursive: true });
+		fs.writeFileSync(path.join(sitePath, "docs", "note.txt"), "NOTE");
+		// This link is outside the site and its target is inside the site, so only
+		// the check of the document path can refuse it.
+		fs.symlinkSync(path.join(sitePath, "docs"), path.join(root, "back"));
 
 		const options = makeOptions(sitePath, output);
 		copyDocumentSiblingAssets(options, {
@@ -639,7 +643,7 @@ describe("security path confinement", () => {
 			output,
 			documents: [
 				{
-					documentPath: path.relative(sitePath, path.join(outside, "index.md")),
+					documentPath: "../back/index.md",
 					urlPath: "/docs/guide/index.html",
 					markdown: "see note.txt",
 				},

@@ -80,7 +80,6 @@ export function loadOpenApiSpecFile(
 
 	return {
 		path: toPosixPath(path.relative(resolvedSitePath, filePath)),
-		realPath: fs.realpathSync(filePath),
 		content: fs.readFileSync(filePath, "utf8").trim(),
 	};
 }

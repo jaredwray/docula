@@ -129,6 +129,9 @@ describe("DoculaBuilder - LLM", () => {
 
 				expect(llmsFull).toContain("## API Reference");
 				expect(llmsFull).toContain("URL: http://foo.com/api");
+				expect(llmsFull).toContain(
+					"OpenAPI Spec URL: http://foo.com/api/swagger.json",
+				);
 				expect(llmsFull).toContain('"openapi": "3.0.3"');
 				expect(llmsFull).toContain("Mock HTTP API");
 			} finally {
@@ -251,6 +254,34 @@ describe("DoculaBuilder - LLM", () => {
 			} finally {
 				await fs.promises.rm(output, { recursive: true, force: true });
 			}
+		});
+
+		it("should print the URL of the published copy of a local spec file", async () => {
+			const sitePath = makeTempDir("llms-spec-url-site");
+			const output = makeTempDir("llms-spec-url-output");
+			fs.mkdirSync(`${sitePath}/api`);
+			fs.writeFileSync(`${sitePath}/README.md`, "# Site\n\nHome page.\n");
+			fs.writeFileSync(`${sitePath}/api/openapi.json`, '{"openapi":"3.0.0"}');
+
+			const builder = new DoculaBuilder(
+				Object.assign(new DoculaOptions(), {
+					quiet: true,
+					sitePath,
+					output,
+					siteUrl: "http://foo.com",
+					baseUrl: "/base",
+					openApiUrl: "/api/openapi.json?raw=1",
+				}),
+			);
+			await builder.build();
+
+			// The build publishes the file with the name swagger.json.
+			expect(fs.existsSync(`${output}/api/swagger.json`)).toBe(true);
+			const llmsFull = fs.readFileSync(`${output}/llms-full.txt`, "utf8");
+			expect(llmsFull).toContain(
+				"OpenAPI Spec URL: http://foo.com/base/api/swagger.json\n",
+			);
+			expect(llmsFull).not.toContain(sitePath);
 		});
 
 		it("should not read OpenAPI files outside sitePath", async () => {

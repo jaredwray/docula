@@ -9,7 +9,6 @@ import {
 	renderApiContent,
 	renderCombinedApiContent,
 	resolveOpenApiSpecUrl,
-	resolveSpecUrl,
 } from "../src/builder-api.js";
 import { DoculaOptions } from "../src/options.js";
 import { loadOpenApiSpecFile } from "../src/site-loader.js";
@@ -602,26 +601,6 @@ describe("DoculaBuilder - API", () => {
 			}
 		});
 
-		it("should return remote URL as-is from resolveSpecUrl", () => {
-			const data = {
-				...defaultPathFields,
-				siteUrl: "http://foo.com",
-			} as DoculaData;
-			expect(resolveSpecUrl(data, "https://example.com/api.json")).toBe(
-				"https://example.com/api.json",
-			);
-		});
-
-		it("should resolve local URL in resolveSpecUrl", () => {
-			const data = {
-				...defaultPathFields,
-				siteUrl: "http://foo.com",
-			} as DoculaData;
-			expect(resolveSpecUrl(data, "api/swagger.json")).toBe(
-				"http://foo.com/api/swagger.json",
-			);
-		});
-
 		it("renders no API page without a spec or an API template", async () => {
 			const { Ecto } = await import("ecto");
 			const ecto = new Ecto();
@@ -691,7 +670,13 @@ describe("DoculaBuilder - API", () => {
 				expect(llmsFull).toContain("### Users API");
 				expect(llmsFull).toContain("Petstore API");
 				expect(llmsFull).toContain("Users API");
-				// The text of each local spec file
+				// The URL and the text of each local spec file
+				expect(llmsFull).toContain(
+					`OpenAPI Spec URL: ${options.siteUrl}/api/petstore/swagger.json`,
+				);
+				expect(llmsFull).toContain(
+					`OpenAPI Spec URL: ${options.siteUrl}/api/users/swagger.json`,
+				);
 				expect(llmsFull).toContain(
 					'"url": "https://api.petstore.example.com/v1"',
 				);
@@ -798,7 +783,6 @@ describe("DoculaBuilder - API", () => {
 			fs.writeFileSync(specPath, '  {"openapi":"3.0.0"}  ');
 			expect(loadOpenApiSpecFile(dir, "/api/swagger.json?v=2")).toEqual({
 				path: "api/swagger.json",
-				realPath: fs.realpathSync(specPath),
 				content: '{"openapi":"3.0.0"}',
 			});
 		});
