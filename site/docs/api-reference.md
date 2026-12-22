@@ -38,6 +38,8 @@ site
 
 When multiple subdirectories are detected, each spec becomes a section on the API Reference page. The directory name is used as the display name (e.g., `petstore` becomes "Petstore").
 
+The `apiPath` option changes only the URL of the API pages. Keep the spec files in the `api` directory of your site.
+
 ## Explicit Configuration
 
 Set the `openApiUrl` option to point to an OpenAPI spec. For a single spec, pass a string (local path or remote URL):
