@@ -12,11 +12,6 @@ import {
 	saveAIMetadataCache,
 } from "./builder-ai.js";
 import {
-	renderApiContent as _renderApiContent,
-	renderApiHomePage,
-	renderApiPage,
-} from "./builder-api.js";
-import {
 	ensureCacheInGitignore,
 	hasAssetsChanged,
 	hashFile,
@@ -28,43 +23,11 @@ import {
 	saveBuildManifest,
 } from "./builder-cache.js";
 import {
-	convertReleaseToChangelogEntry as _convertReleaseToChangelogEntry,
-	generateChangelogPreview as _generateChangelogPreview,
-	getChangelogEntries as _getChangelogEntries,
-	getReleasesAsChangelogEntries as _getReleasesAsChangelogEntries,
-	renderChangelogEntryPages,
-	renderChangelogFeedJson,
-	renderChangelogLatestFeedJson,
-	renderChangelogPage,
-} from "./builder-changelog.js";
-import {
-	generateSidebarItems as _generateSidebarItems,
-	getDocuments as _getDocuments,
-	getSections as _getSections,
-	mergeSectionWithOptions as _mergeSectionWithOptions,
-} from "./builder-documents.js";
-import {
 	type DoculaAssetGroup,
 	listAssets,
 	mergeTemplateOverrides,
 } from "./builder-files.js";
-import { renderLlmsFiles } from "./builder-llm.js";
 import { writeOutputFiles } from "./builder-output.js";
-import {
-	renderAnnouncementSection,
-	renderDocsHomePage,
-	renderDocsPages,
-	renderIndexPage,
-	renderReadmeSection,
-} from "./builder-pages.js";
-import { renderSearchIndex } from "./builder-search.js";
-import {
-	resolveJsonLd as _resolveJsonLd,
-	resolveOpenGraphData as _resolveOpenGraphData,
-	renderFeedPage,
-	renderRobotsPage,
-	renderSiteMapPage,
-} from "./builder-seo.js";
 import {
 	buildUrlPath,
 	hasUnsafePathSegment,
@@ -80,7 +43,6 @@ import { DoculaOptions } from "./options.js";
 import { assertSafeOutputRoot, isConfinedRegularFile } from "./path-checks.js";
 import { safeFetch } from "./safe-fetch.js";
 import { createSiteData } from "./site-data.js";
-import type { DoculaSiteFiles } from "./site-files.js";
 import {
 	findFaviconFile,
 	findSwaggerFiles,
@@ -88,26 +50,15 @@ import {
 	loadSiteFiles,
 } from "./site-loader.js";
 import { renderSite } from "./site-render.js";
-import {
-	createTemplateRenderer,
-	type DoculaRenderTemplate,
-} from "./template-engine.js";
-import {
-	type DoculaTemplateFiles,
-	findTemplateFile,
-	selectTemplates,
-} from "./template-files.js";
+import type { DoculaTemplateFiles } from "./template-files.js";
 import { loadTemplateFiles } from "./template-loader.js";
 import { resolveTemplatePath } from "./template-resolver.js";
 import type {
 	BuildManifest,
 	DoculaChangelogEntry,
 	DoculaData,
-	DoculaDocument,
 	DoculaOpenApiSpecEntry,
 	DoculaOutputFile,
-	DoculaSection,
-	DoculaTemplates,
 	GithubData,
 } from "./types.js";
 
@@ -162,8 +113,7 @@ export class DoculaBuilder {
 		return this._console;
 	}
 
-	// The template engine has no options. Only tests give the second value.
-	constructor(options?: DoculaBuilderOptions, _engineOptions?: unknown) {
+	constructor(options?: DoculaBuilderOptions) {
 		if (options) {
 			this._options = options;
 		}
@@ -674,212 +624,5 @@ export class DoculaBuilder {
 
 		const github = new Github(options, cacheConfig);
 		return github.getData();
-	}
-
-	public async getTemplates(
-		templatePath: string,
-		hasDocuments: boolean,
-		hasChangelog = false,
-	): Promise<DoculaTemplates> {
-		return selectTemplates(
-			loadTemplateFiles(templatePath),
-			hasDocuments,
-			hasChangelog,
-		);
-	}
-
-	public async getTemplateFile(
-		templatePath: string,
-		name: string,
-	): Promise<string | undefined> {
-		return findTemplateFile(loadTemplateFiles(templatePath), name);
-	}
-
-	/**
-	 * Give a function that renders the templates of `data.templatePath`. It
-	 * reads the folder when the first page renders.
-	 */
-	private templateRenderer(data: DoculaData): DoculaRenderTemplate {
-		let render: DoculaRenderTemplate | undefined;
-		return async (name, templateData) => {
-			render ??= createTemplateRenderer(loadTemplateFiles(data.templatePath));
-			return render(name, templateData);
-		};
-	}
-
-	public async buildRobotsPage(data: DoculaData): Promise<void> {
-		await writeOutputFiles(data, renderRobotsPage(data));
-	}
-
-	public async buildSiteMapPage(data: DoculaData): Promise<void> {
-		await writeOutputFiles(data, renderSiteMapPage(data, this._options));
-	}
-
-	public async buildFeedPage(data: DoculaData): Promise<void> {
-		await writeOutputFiles(data, renderFeedPage(data));
-	}
-
-	public async buildChangelogFeedJson(data: DoculaData): Promise<void> {
-		await writeOutputFiles(data, renderChangelogFeedJson(data));
-	}
-
-	public async buildChangelogLatestFeedJson(data: DoculaData): Promise<void> {
-		await writeOutputFiles(
-			data,
-			renderChangelogLatestFeedJson(data, this._options),
-		);
-	}
-
-	public async buildLlmsFiles(data: DoculaData): Promise<void> {
-		await writeOutputFiles(
-			data,
-			await renderLlmsFiles(this._options, this._console, data),
-		);
-	}
-
-	public async buildSearchIndex(data: DoculaData): Promise<void> {
-		await writeOutputFiles(data, renderSearchIndex(this._console, data));
-	}
-
-	public resolveOpenGraphData(
-		data: DoculaData,
-		pageUrl: string,
-		pageData?: Partial<DoculaDocument> & {
-			previewImage?: string;
-			preview?: string;
-		},
-	): Record<string, string | undefined> {
-		return _resolveOpenGraphData(data, pageUrl, pageData);
-	}
-
-	public resolveJsonLd(
-		pageType: "home" | "docs" | "api" | "changelog" | "changelog-entry",
-		data: DoculaData,
-		pageUrl: string,
-		pageData?: Partial<DoculaDocument> & {
-			date?: string;
-			preview?: string;
-			previewImage?: string;
-		},
-	): string {
-		return _resolveJsonLd(pageType, data, pageUrl, pageData);
-	}
-
-	public async buildIndexPage(data: DoculaData): Promise<void> {
-		await writeOutputFiles(
-			data,
-			await renderIndexPage(this.templateRenderer(data), data),
-		);
-	}
-
-	public async buildDocsHomePage(data: DoculaData): Promise<void> {
-		await writeOutputFiles(
-			data,
-			await renderDocsHomePage(this.templateRenderer(data), data),
-		);
-	}
-
-	public async buildReadmeSection(data: DoculaData): Promise<string> {
-		return renderReadmeSection(data);
-	}
-
-	public async buildAnnouncementSection(
-		data: DoculaData,
-	): Promise<string | undefined> {
-		return renderAnnouncementSection(data);
-	}
-
-	public async buildDocsPages(data: DoculaData): Promise<void> {
-		await writeOutputFiles(
-			data,
-			await renderDocsPages(this.templateRenderer(data), data),
-		);
-	}
-
-	public async renderApiContent(data: DoculaData): Promise<string> {
-		return _renderApiContent(this.templateRenderer(data), data);
-	}
-
-	public async buildApiPage(data: DoculaData): Promise<void> {
-		await writeOutputFiles(
-			data,
-			await renderApiPage(this.templateRenderer(data), data),
-		);
-	}
-
-	public async buildApiHomePage(data: DoculaData): Promise<void> {
-		await writeOutputFiles(
-			data,
-			await renderApiHomePage(this.templateRenderer(data), data),
-		);
-	}
-
-	public getChangelogEntries(files: DoculaSiteFiles): DoculaChangelogEntry[] {
-		return _getChangelogEntries(files, this._options);
-	}
-
-	public generateChangelogPreview(
-		markdown: string,
-		maxLength = 500,
-		mdx = false,
-	): string {
-		return _generateChangelogPreview(markdown, maxLength, mdx);
-	}
-
-	public convertReleaseToChangelogEntry(
-		// biome-ignore lint/suspicious/noExplicitAny: GitHub release object
-		release: Record<string, any>,
-	): DoculaChangelogEntry {
-		return _convertReleaseToChangelogEntry(release, this._options);
-	}
-
-	public getReleasesAsChangelogEntries(
-		// biome-ignore lint/suspicious/noExplicitAny: GitHub release objects
-		releases: any[],
-	): DoculaChangelogEntry[] {
-		return _getReleasesAsChangelogEntries(releases, this._options);
-	}
-
-	public async buildChangelogPage(data: DoculaData): Promise<void> {
-		await writeOutputFiles(
-			data,
-			await renderChangelogPage(
-				this.templateRenderer(data),
-				this._options,
-				data,
-			),
-		);
-	}
-
-	public async buildChangelogEntryPages(data: DoculaData): Promise<void> {
-		await writeOutputFiles(
-			data,
-			await renderChangelogEntryPages(this.templateRenderer(data), data),
-		);
-	}
-
-	public generateSidebarItems(data: DoculaData): DoculaSection[] {
-		return _generateSidebarItems(data);
-	}
-
-	public getDocuments(
-		files: DoculaSiteFiles,
-		doculaData: DoculaData,
-	): DoculaDocument[] {
-		return _getDocuments(files, doculaData, this._options);
-	}
-
-	public getSections(
-		files: DoculaSiteFiles,
-		doculaOptions: DoculaOptions,
-	): DoculaSection[] {
-		return _getSections(files, doculaOptions);
-	}
-
-	public mergeSectionWithOptions(
-		section: DoculaSection,
-		options: DoculaOptions,
-	): DoculaSection {
-		return _mergeSectionWithOptions(section, options);
 	}
 }

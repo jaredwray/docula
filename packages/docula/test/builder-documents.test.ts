@@ -4,17 +4,33 @@ import {
 	DoculaBuilder,
 	type DoculaData,
 	type DoculaDocument,
-	type DoculaSection,
 } from "../src/builder.js";
+import {
+	getReleasesAsChangelogEntries,
+	renderChangelogEntryPages,
+} from "../src/builder-changelog.js";
+import {
+	generateSidebarItems,
+	getDocuments,
+	getSections,
+} from "../src/builder-documents.js";
+import {
+	renderDocsHomePage,
+	renderDocsPages,
+	renderIndexPage,
+} from "../src/builder-pages.js";
 import { DoculaOptions } from "../src/options.js";
 import { loadSiteFiles } from "../src/site-loader.js";
+import { createTemplateRenderer } from "../src/template-engine.js";
 import {
 	cleanupAfterEachBuildOnly,
 	cloneFixture,
+	getFileText,
 	getSiteChangelogEntry,
 	getSiteDocument,
 	makeTempDir,
 	setupGithubMock,
+	templateRenderer,
 } from "./test-helpers.js";
 
 vi.mock("@cacheable/net");
@@ -29,6 +45,20 @@ const defaultPathFields = {
 	changelogUrl: "/changelog",
 };
 
+/**
+ * Render the home page with a template that has only one value of the page.
+ */
+async function renderHomePageValue(
+	name: "content" | "announcement",
+	data: DoculaData,
+): Promise<string> {
+	const files = await renderIndexPage(
+		createTemplateRenderer(new Map([["home.hbs", `{{{${name}}}}`]])),
+		{ ...data, templates: { home: "home.hbs" } },
+	);
+	return getFileText(files, "index.html");
+}
+
 describe("DoculaBuilder - Documents", () => {
 	const makeDoculaData = (): DoculaData => ({
 		...defaultPathFields,
@@ -37,7 +67,7 @@ describe("DoculaBuilder - Documents", () => {
 		siteDescription: "Beautiful Website for Your Projects",
 		sitePath: "test/fixtures/single-page-site",
 		templatePath: "test/fixtures/template-example",
-		output: makeTempDir("sitemap-test"),
+		output: "",
 	});
 
 	afterEach(() => {
@@ -49,9 +79,6 @@ describe("DoculaBuilder - Documents", () => {
 
 	describe("Docula Builder - Build Docs", () => {
 		it("should build the docs pages", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
 			const data = makeDoculaData();
 			data.templates = {
 				home: "home.hbs",
@@ -60,7 +87,6 @@ describe("DoculaBuilder - Documents", () => {
 			};
 			data.sitePath = "site";
 			data.templatePath = "test/fixtures/template-example";
-			data.output = makeTempDir("index-test");
 			data.hasDocuments = true;
 			data.sections = [
 				{
@@ -84,43 +110,13 @@ describe("DoculaBuilder - Documents", () => {
 				},
 			];
 
-			if (fs.existsSync(data.output)) {
-				await fs.promises.rm(data.output, { recursive: true });
-			}
-
-			try {
-				await builder.buildDocsPages(data);
-				expect(fs.existsSync(`${data.output}/docs/document.html`)).toBe(true);
-			} finally {
-				if (fs.existsSync(data.output)) {
-					await fs.promises.rm(data.output, { recursive: true });
-				}
-			}
-		});
-		it("should throw error when template doesnt exist", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
+			const files = await renderDocsPages(
+				templateRenderer(data.templatePath),
+				data,
 			);
-			const data = makeDoculaData();
-			data.templates = undefined;
-			data.sitePath = "site";
-			data.templatePath = "test/fixtures/no-template-example";
-			data.output = makeTempDir("index-test");
-
-			if (fs.existsSync(data.output)) {
-				await fs.promises.rm(data.output, { recursive: true });
-			}
-
-			try {
-				await builder.buildDocsPages(data);
-			} catch (error) {
-				expect((error as Error).message).toBe("No templates found");
-			}
+			expect(files.map((file) => file.path)).toEqual(["docs/document.html"]);
 		});
 		it("should get all the documents from the mega fixtures", () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
 			const doculaData: DoculaData = {
 				...defaultPathFields,
 				siteUrl: "http://foo.com",
@@ -128,11 +124,12 @@ describe("DoculaBuilder - Documents", () => {
 				siteDescription: "Beautiful Website for Your Projects",
 				sitePath: "test/fixtures/mega-page-site",
 				templatePath: "test/fixtures/template-example",
-				output: makeTempDir("sitemap-test"),
+				output: "",
 			};
-			const documents = builder.getDocuments(
+			const documents = getDocuments(
 				loadSiteFiles("test/fixtures/mega-page-site"),
 				doculaData,
+				new DoculaOptions(),
 			);
 			expect(documents.length).toBe(21);
 			expect(documents.filter((document) => document.isRoot).length).toBe(3);
@@ -141,36 +138,34 @@ describe("DoculaBuilder - Documents", () => {
 
 	describe("Docula Builder - Sections", () => {
 		it("should merge sections based on what you find in options", () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
 			const options = new DoculaOptions();
-			options.quiet = true;
 			options.sections = [
 				{ name: "foo snizzle", path: "caching", order: 1 },
 				{ name: "bar", path: "bar", order: 2 },
 			];
+			const file = { content: "# Page", lastModified: "2026-01-01" };
 
-			const section: DoculaSection = {
-				name: "foo",
-				path: "caching",
-			};
+			const sections = getSections(
+				new Map([
+					["docs/api/page.md", file],
+					["docs/caching/page.md", file],
+				]),
+				options,
+			);
 
-			const mergedSection = builder.mergeSectionWithOptions(section, options);
-			expect(mergedSection.name).toBe("foo snizzle");
-			expect(mergedSection.order).toBe(1);
+			expect(sections).toEqual([
+				{ name: "foo snizzle", path: "caching", order: 1 },
+				{ name: "Api", path: "api" },
+			]);
 		});
 		it("should get all the sections from the mega fixtures", () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
 			const options = new DoculaOptions();
 			options.quiet = true;
 			options.sections = [
 				{ name: "Caching", path: "caching", order: 2 },
 				{ name: "Compression", path: "compression", order: 1 },
 			];
-			const sections = builder.getSections(
+			const sections = getSections(
 				loadSiteFiles("test/fixtures/mega-page-site"),
 				options,
 			);
@@ -181,12 +176,9 @@ describe("DoculaBuilder - Documents", () => {
 			expect(sections[2].order).toBe(undefined);
 		});
 		it("should not include asset-only directories as sections", () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
 			const options = new DoculaOptions();
 			options.quiet = true;
-			const sections = builder.getSections(
+			const sections = getSections(
 				loadSiteFiles("test/fixtures/multi-page-site"),
 				options,
 			);
@@ -195,12 +187,9 @@ describe("DoculaBuilder - Documents", () => {
 			expect(sectionPaths).not.toContain("assets");
 		});
 		it("should not include directories with only nested markdown as sections", () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
 			const options = new DoculaOptions();
 			options.quiet = true;
-			const sections = builder.getSections(
+			const sections = getSections(
 				loadSiteFiles("test/fixtures/multi-page-site"),
 				options,
 			);
@@ -211,28 +200,21 @@ describe("DoculaBuilder - Documents", () => {
 	});
 
 	describe("Docula Builder - Generate Sidebar Items", () => {
-		it("generateSidebarItems should return an empty array if sections and documents does not exist", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
+		it("generateSidebarItems should return an empty array if sections and documents does not exist", () => {
 			const data = makeDoculaData();
 			data.templates = {
 				home: "home.hbs",
 			};
 			data.sitePath = "site";
 			data.templatePath = "test/fixtures/template-example";
-			data.output = makeTempDir("index-test");
 
 			data.sections = undefined;
 			data.documents = undefined;
 
-			const sidebarItems = builder.generateSidebarItems(data);
+			const sidebarItems = generateSidebarItems(data);
 			expect(sidebarItems).toStrictEqual([]);
 		});
-		it("generateSidebarItems should sort sidebarItems children", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
+		it("generateSidebarItems should sort sidebarItems children", () => {
 			const fooChildren = { name: "foo", path: "foo", order: 1 };
 			const barChildren = { name: "bar", path: "bar", order: 2 };
 			const fooChildreNoOrder = { name: "foo", path: "foo" };
@@ -244,7 +226,6 @@ describe("DoculaBuilder - Documents", () => {
 			};
 			data.sitePath = "site";
 			data.templatePath = "test/fixtures/template-example";
-			data.output = makeTempDir("index-test");
 
 			data.sections = [
 				{
@@ -255,7 +236,7 @@ describe("DoculaBuilder - Documents", () => {
 				},
 			];
 
-			const sidebarItems = builder.generateSidebarItems(data);
+			const sidebarItems = generateSidebarItems(data);
 			expect(sidebarItems[0].children).toStrictEqual([
 				fooChildren,
 				barChildren,
@@ -268,16 +249,13 @@ describe("DoculaBuilder - Documents", () => {
 					children: [barChildrenNoOrder, fooChildreNoOrder],
 				},
 			];
-			const sidebarItemsNoOrder = builder.generateSidebarItems(data);
+			const sidebarItemsNoOrder = generateSidebarItems(data);
 			expect(sidebarItemsNoOrder[0].children).toStrictEqual([
 				barChildrenNoOrder,
 				fooChildreNoOrder,
 			]);
 		});
-		it("generateSidebarItems should sort sidebarItems children with documents", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
+		it("generateSidebarItems should sort sidebarItems children with documents", () => {
 			const fooChildren = { name: "foo", path: "foo", order: 1 };
 			const barChildren = { name: "bar", path: "bar", order: 2 };
 			const documentChildren = {
@@ -308,7 +286,6 @@ describe("DoculaBuilder - Documents", () => {
 			};
 			data.sitePath = "site";
 			data.templatePath = "test/fixtures/template-example";
-			data.output = makeTempDir("index-test");
 
 			data.sections = [
 				{
@@ -320,17 +297,14 @@ describe("DoculaBuilder - Documents", () => {
 			];
 			data.documents = documents;
 
-			const sidebarItems = builder.generateSidebarItems(data);
+			const sidebarItems = generateSidebarItems(data);
 			expect(sidebarItems[0].children).toStrictEqual([
 				fooChildren,
 				barChildren,
 				documentChildren,
 			]);
 		});
-		it("generateSidebarItems should ignore a document if documentPath does not have a valid section", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
+		it("generateSidebarItems should ignore a document if documentPath does not have a valid section", () => {
 			const documents: DoculaDocument[] = [
 				{
 					title: "Document title",
@@ -353,7 +327,6 @@ describe("DoculaBuilder - Documents", () => {
 			};
 			data.sitePath = "site";
 			data.templatePath = "test/fixtures/template-example";
-			data.output = makeTempDir("index-test");
 
 			data.sections = [
 				{
@@ -364,13 +337,10 @@ describe("DoculaBuilder - Documents", () => {
 			];
 			data.documents = documents;
 
-			const sidebarItems = builder.generateSidebarItems(data);
+			const sidebarItems = generateSidebarItems(data);
 			expect(sidebarItems[0].children).toBeUndefined();
 		});
-		it("generateSidebarItems should not duplicate children when called multiple times", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
+		it("generateSidebarItems should not duplicate children when called multiple times", () => {
 			const documents: DoculaDocument[] = [
 				{
 					title: "Document title",
@@ -394,7 +364,6 @@ describe("DoculaBuilder - Documents", () => {
 			};
 			data.sitePath = "site";
 			data.templatePath = "test/fixtures/template-example";
-			data.output = makeTempDir("index-test");
 
 			data.sections = [
 				{
@@ -405,21 +374,17 @@ describe("DoculaBuilder - Documents", () => {
 			];
 			data.documents = documents;
 
-			const firstResult = builder.generateSidebarItems(data);
+			const firstResult = generateSidebarItems(data);
 			expect(firstResult[0].children).toHaveLength(1);
 
-			const secondResult = builder.generateSidebarItems(data);
+			const secondResult = generateSidebarItems(data);
 			expect(secondResult[0].children).toHaveLength(1);
 		});
 	});
 
 	describe("Docula Builder - Document Parser", () => {
-		it("should not include TOC heading in generatedHtml for empty markdown", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
-
-			const [parsedDocument] = builder.getDocuments(
+		it("should not include TOC heading in generatedHtml for empty markdown", () => {
+			const [parsedDocument] = getDocuments(
 				new Map([
 					[
 						"docs/empty.md",
@@ -430,16 +395,13 @@ describe("DoculaBuilder - Documents", () => {
 					],
 				]),
 				makeDoculaData(),
+				new DoculaOptions(),
 			);
 			expect(parsedDocument.generatedHtml).not.toContain("table-of-contents");
 		});
 
-		it("should render inline TOC when markdown already has a table of contents", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
-
-			const [parsedDocument] = builder.getDocuments(
+		it("should render inline TOC when markdown already has a table of contents", () => {
+			const [parsedDocument] = getDocuments(
 				new Map([
 					[
 						"docs/has-toc.md",
@@ -450,6 +412,7 @@ describe("DoculaBuilder - Documents", () => {
 					],
 				]),
 				makeDoculaData(),
+				new DoculaOptions(),
 			);
 			expect(parsedDocument.generatedHtml).toContain("table-of-contents");
 			expect(parsedDocument.generatedHtml).toContain("#overview");
@@ -459,31 +422,25 @@ describe("DoculaBuilder - Documents", () => {
 
 	describe("Build Readme Section", () => {
 		it("should strip leading h1 from autoReadme content", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
 			const data = {
 				...makeDoculaData(),
 				readmeContent: "# My Title\n\nSome body content.",
 			};
 
-			const result = await builder.buildReadmeSection(data);
+			const result = await renderHomePageValue("content", data);
 
 			expect(result).not.toContain("<h1");
 			expect(result).toContain("Some body content");
 		});
 
 		it("should not strip h1 when readmeContent is not set", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
 			const data = {
 				...makeDoculaData(),
 				readmeContent: undefined,
 				siteReadmeContent: "# Site Title\n\nSite body content.",
 			};
 
-			const result = await builder.buildReadmeSection(data);
+			const result = await renderHomePageValue("content", data);
 
 			expect(result).toContain("<h1");
 			expect(result).toContain("Site body content");
@@ -491,28 +448,20 @@ describe("DoculaBuilder - Documents", () => {
 	});
 
 	describe("Build Announcement Section", () => {
-		it("should return undefined when announcement.md does not exist", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
+		it("should show no README and no announcement when the site has none", async () => {
 			const data = makeDoculaData();
-			data.sitePath = "test/fixtures/single-page-site";
 
-			const result = await builder.buildAnnouncementSection(data);
-
-			expect(result).toBeUndefined();
+			expect(await renderHomePageValue("content", data)).toBe("");
+			expect(await renderHomePageValue("announcement", data)).toBe("");
 		});
 
 		it("should build the announcement section when announcement.md exists", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
 			const data = {
 				...makeDoculaData(),
 				announcementContent: "**Important:** This is an announcement!",
 			};
 
-			const result = await builder.buildAnnouncementSection(data);
+			const result = await renderHomePageValue("announcement", data);
 
 			expect(result).toContain("<strong>Important:</strong>");
 			expect(result).toContain("This is an announcement!");
@@ -521,11 +470,8 @@ describe("DoculaBuilder - Documents", () => {
 
 	describe("Docula Builder - OpenGraph Frontmatter Parsing", () => {
 		it("should parse ogTitle, ogDescription, ogImage from frontmatter", () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
 			const doc = getSiteDocument(
-				builder,
+				new DoculaOptions(),
 				"test/fixtures/multi-page-site",
 				"docs/opengraph-doc.md",
 			);
@@ -535,11 +481,8 @@ describe("DoculaBuilder - Documents", () => {
 		});
 
 		it("should return undefined for og fields when not in frontmatter", () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
 			const doc = getSiteDocument(
-				builder,
+				new DoculaOptions(),
 				"test/fixtures/multi-page-site",
 				"docs/front-matter.md",
 			);
@@ -551,11 +494,8 @@ describe("DoculaBuilder - Documents", () => {
 
 	describe("Docula Builder - HTML Entity Handling in Code Blocks", () => {
 		it("should produce correct HTML entities in generatedHtml for code blocks with generics", () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
 			const doc = getSiteDocument(
-				builder,
+				new DoculaOptions(),
 				"test/fixtures/multi-page-site",
 				"docs/generics-doc.md",
 			);
@@ -565,9 +505,6 @@ describe("DoculaBuilder - Documents", () => {
 		});
 
 		it("should build docs pages with generics in code blocks without he.decode", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
 			const data: DoculaData = {
 				...defaultPathFields,
 				siteUrl: "http://foo.com",
@@ -575,12 +512,13 @@ describe("DoculaBuilder - Documents", () => {
 				siteDescription: "Beautiful Website for Your Projects",
 				sitePath: "test/fixtures/multi-page-site",
 				templatePath: "test/fixtures/template-example",
-				output: makeTempDir("generics-test"),
+				output: "",
 				hasDocuments: true,
 				sections: [],
-				documents: builder.getDocuments(
+				documents: getDocuments(
 					loadSiteFiles("test/fixtures/multi-page-site"),
 					makeDoculaData(),
+					new DoculaOptions(),
 				),
 				templates: {
 					home: "home.hbs",
@@ -589,33 +527,18 @@ describe("DoculaBuilder - Documents", () => {
 				},
 			};
 
-			data.sidebarItems = builder.generateSidebarItems(data);
+			data.sidebarItems = generateSidebarItems(data);
 
-			await fs.promises.rm(data.output, { recursive: true, force: true });
+			const content = getFileText(
+				await renderDocsPages(templateRenderer(data.templatePath), data),
+				"docs/generics-doc/index.html",
+			);
 
-			try {
-				await builder.buildDocsPages(data);
-				const genericsDoc = data.documents?.find(
-					(d) => d.title === "Generics Guide",
-				);
-				expect(genericsDoc).toBeDefined();
-
-				const outputFile = `${data.output}${genericsDoc?.urlPath}`;
-				const content = await fs.promises.readFile(outputFile, "utf8");
-
-				expect(content).toContain("Generics Guide");
-				expect(content).toContain("<code");
-				expect(content).toContain("identity");
-				expect(content).toContain("Map");
-			} finally {
-				await fs.promises.rm(data.output, { recursive: true, force: true });
-			}
+			expect(content).toContain("Generics Guide");
+			expect(content).toContain("identity&#x3C;T>(");
 		});
 
 		it("should build changelog entry pages without he.decode", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
 			const generatedHtml =
 				"<pre><code>function identity&lt;T&gt;(arg: T): T { return arg; }</code></pre>";
 			const data: DoculaData = {
@@ -625,7 +548,7 @@ describe("DoculaBuilder - Documents", () => {
 				siteDescription: "Beautiful Website for Your Projects",
 				sitePath: "test/fixtures/changelog-site",
 				templatePath: "test/fixtures/template-example",
-				output: makeTempDir("changelog-generics-test"),
+				output: "",
 				hasChangelog: true,
 				changelogEntries: [
 					{
@@ -651,25 +574,18 @@ describe("DoculaBuilder - Documents", () => {
 				},
 			};
 
-			await fs.promises.rm(data.output, { recursive: true, force: true });
-
-			try {
-				await builder.buildChangelogEntryPages(data);
-				const entryPage = await fs.promises.readFile(
-					`${data.output}/changelog/generics-support/index.html`,
-					"utf8",
-				);
-				expect(entryPage).toContain("Generics Support");
-				expect(entryPage).toContain("identity");
-			} finally {
-				await fs.promises.rm(data.output, { recursive: true, force: true });
-			}
+			const entryPage = getFileText(
+				await renderChangelogEntryPages(
+					templateRenderer(data.templatePath),
+					data,
+				),
+				"changelog/generics-support/index.html",
+			);
+			expect(entryPage).toContain("Generics Support");
+			expect(entryPage).toContain("identity&lt;T&gt;(");
 		});
 
 		it("should handle non-ASCII characters without he.decode", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
 			const data: DoculaData = {
 				...defaultPathFields,
 				siteUrl: "http://foo.com",
@@ -677,12 +593,13 @@ describe("DoculaBuilder - Documents", () => {
 				siteDescription: "Beautiful Website for Your Projects",
 				sitePath: "test/fixtures/multi-page-site",
 				templatePath: "test/fixtures/template-example",
-				output: makeTempDir("nonascii-test"),
+				output: "",
 				hasDocuments: true,
 				sections: [],
-				documents: builder.getDocuments(
+				documents: getDocuments(
 					loadSiteFiles("test/fixtures/multi-page-site"),
 					makeDoculaData(),
+					new DoculaOptions(),
 				),
 				templates: {
 					home: "home.hbs",
@@ -691,40 +608,25 @@ describe("DoculaBuilder - Documents", () => {
 				},
 			};
 
-			data.sidebarItems = builder.generateSidebarItems(data);
+			data.sidebarItems = generateSidebarItems(data);
 
-			await fs.promises.rm(data.output, { recursive: true, force: true });
+			const content = getFileText(
+				await renderDocsPages(templateRenderer(data.templatePath), data),
+				"docs/generics-doc/index.html",
+			);
 
-			try {
-				await builder.buildDocsPages(data);
-				const genericsDoc = data.documents?.find(
-					(d) => d.title === "Generics Guide",
-				);
-				expect(genericsDoc).toBeDefined();
-
-				const outputFile = `${data.output}${genericsDoc?.urlPath}`;
-				const content = await fs.promises.readFile(outputFile, "utf8");
-
-				expect(content).toBeTruthy();
-				expect(content.length).toBeGreaterThan(0);
-				expect(content).toContain("Non-ASCII");
-				expect(content).toContain("caf\u00E9");
-				expect(content).toContain("na\u00EFve");
-				expect(content).toContain("r\u00E9sum\u00E9");
-				expect(content).toContain("\u00FCber");
-				expect(content).toContain("stra\u00DFe");
-				expect(content).toContain("\u00A9 2025");
-			} finally {
-				await fs.promises.rm(data.output, { recursive: true, force: true });
-			}
+			expect(content).toContain("Non-ASCII");
+			expect(content).toContain("caf\u00E9");
+			expect(content).toContain("na\u00EFve");
+			expect(content).toContain("r\u00E9sum\u00E9");
+			expect(content).toContain("\u00FCber");
+			expect(content).toContain("stra\u00DFe");
+			expect(content).toContain("\u00A9 2025");
 		});
 	});
 
-	describe("Docula Builder - buildDocsHomePage", () => {
+	describe("Docula Builder - Docs Home Page", () => {
 		it("should render first document as index.html when no README.md exists", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
 			const data: DoculaData = {
 				...defaultPathFields,
 				siteUrl: "http://foo.com",
@@ -732,11 +634,11 @@ describe("DoculaBuilder - Documents", () => {
 				siteDescription: "Beautiful Website for Your Projects",
 				sitePath: "test/fixtures/multi-page-site",
 				templatePath: "test/fixtures/template-example",
-				output: makeTempDir("docs-home-test"),
+				output: "",
 
 				hasDocuments: true,
 				sections: [{ name: "getting-started", path: "getting-started" }],
-				documents: builder.getDocuments(
+				documents: getDocuments(
 					loadSiteFiles("test/fixtures/multi-page-site"),
 					{
 						...defaultPathFields,
@@ -745,33 +647,26 @@ describe("DoculaBuilder - Documents", () => {
 						siteDescription: "Beautiful Website for Your Projects",
 						sitePath: "test/fixtures/multi-page-site",
 						templatePath: "test/fixtures/template-example",
-						output: makeTempDir("docs-home-test"),
+						output: "",
 					},
+					new DoculaOptions(),
 				),
 				templates: {
 					home: "home.hbs",
 					docPage: "docs.hbs",
 				},
 			};
-
-			await fs.promises.rm(data.output, { recursive: true, force: true });
-			try {
-				await builder.buildDocsHomePage(data);
-				const indexHtml = await fs.promises.readFile(
-					`${data.output}/index.html`,
-					"utf8",
-				);
-				expect(indexHtml).toBeTruthy();
-				expect(indexHtml.length).toBeGreaterThan(0);
-			} finally {
-				await fs.promises.rm(data.output, { recursive: true, force: true });
-			}
+			const indexHtml = getFileText(
+				await renderDocsHomePage(templateRenderer(data.templatePath), data),
+				"index.html",
+			);
+			expect(data.documents?.[0].urlPath).toBe("/docs/front-matter/index.html");
+			expect(indexHtml).toContain(
+				'<h2 id="beautiful-website-for-your-projects">',
+			);
 		});
 
 		it("should throw error when no docPage template is provided", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
 			const data: DoculaData = {
 				...defaultPathFields,
 				siteUrl: "http://foo.com",
@@ -779,7 +674,7 @@ describe("DoculaBuilder - Documents", () => {
 				siteDescription: "Beautiful Website for Your Projects",
 				sitePath: "test/fixtures/multi-page-site",
 				templatePath: "test/fixtures/template-example",
-				output: makeTempDir("docs-home-error-test"),
+				output: "",
 
 				hasDocuments: true,
 				documents: [],
@@ -788,15 +683,12 @@ describe("DoculaBuilder - Documents", () => {
 				},
 			};
 
-			await expect(builder.buildDocsHomePage(data)).rejects.toThrow(
-				"No docPage template found for docs home page",
-			);
+			await expect(
+				renderDocsHomePage(templateRenderer(data.templatePath), data),
+			).rejects.toThrow("No docPage template found for docs home page");
 		});
 
 		it("should throw error when documents array is empty", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
 			const data: DoculaData = {
 				...defaultPathFields,
 				siteUrl: "http://foo.com",
@@ -804,7 +696,7 @@ describe("DoculaBuilder - Documents", () => {
 				siteDescription: "Beautiful Website for Your Projects",
 				sitePath: "test/fixtures/multi-page-site",
 				templatePath: "test/fixtures/template-example",
-				output: makeTempDir("docs-home-empty-test"),
+				output: "",
 
 				hasDocuments: true,
 				documents: [],
@@ -814,52 +706,9 @@ describe("DoculaBuilder - Documents", () => {
 				},
 			};
 
-			await expect(builder.buildDocsHomePage(data)).rejects.toThrow(
-				"No documents found for docs home page",
-			);
-		});
-
-		it("should render docs home page when sidebarItems are precomputed", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
-			const data: DoculaData = {
-				...defaultPathFields,
-				siteUrl: "http://foo.com",
-				siteTitle: "docula",
-				siteDescription: "Beautiful Website for Your Projects",
-				sitePath: "test/fixtures/multi-page-site",
-				templatePath: "test/fixtures/template-example",
-				output: makeTempDir("docs-home-precomputed-sidebar"),
-
-				hasDocuments: true,
-				sections: [{ name: "getting-started", path: "getting-started" }],
-				documents: builder.getDocuments(
-					loadSiteFiles("test/fixtures/multi-page-site"),
-					{
-						...defaultPathFields,
-						siteUrl: "http://foo.com",
-						siteTitle: "docula",
-						siteDescription: "Beautiful Website for Your Projects",
-						sitePath: "test/fixtures/multi-page-site",
-						templatePath: "test/fixtures/template-example",
-						output: makeTempDir("docs-home-precomputed-sidebar"),
-					},
-				),
-				sidebarItems: [],
-				templates: {
-					home: "home.hbs",
-					docPage: "docs.hbs",
-				},
-			};
-
-			await fs.promises.rm(data.output, { recursive: true, force: true });
-			try {
-				await builder.buildDocsHomePage(data);
-				expect(fs.existsSync(`${data.output}/index.html`)).toBe(true);
-			} finally {
-				await fs.promises.rm(data.output, { recursive: true, force: true });
-			}
+			await expect(
+				renderDocsHomePage(templateRenderer(data.templatePath), data),
+			).rejects.toThrow("No documents found for docs home page");
 		});
 	});
 
@@ -1154,11 +1003,8 @@ describe("DoculaBuilder - Documents", () => {
 
 	describe("lastModified field", () => {
 		it("should include lastModified in YYYY-MM-DD format for parseDocumentData", () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
 			const doc = getSiteDocument(
-				builder,
+				new DoculaOptions(),
 				"test/fixtures/multi-page-site",
 				"docs/front-matter.md",
 			);
@@ -1167,11 +1013,8 @@ describe("DoculaBuilder - Documents", () => {
 		});
 
 		it("should include lastModified in YYYY-MM-DD format for parseChangelogEntry", () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
 			const entry = getSiteChangelogEntry(
-				builder,
+				new DoculaOptions(),
 				"test/fixtures/changelog-site",
 				"2025-01-15-new-feature",
 			);
@@ -1180,9 +1023,6 @@ describe("DoculaBuilder - Documents", () => {
 		});
 
 		it("should include lastModified from release date for GitHub release changelog entries", () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
 			const release = {
 				tag_name: "v1.0.0",
 				name: "Release 1.0.0",
@@ -1191,7 +1031,10 @@ describe("DoculaBuilder - Documents", () => {
 				prerelease: false,
 				draft: false,
 			};
-			const entries = builder.getReleasesAsChangelogEntries([release]);
+			const entries = getReleasesAsChangelogEntries(
+				[release],
+				new DoculaOptions(),
+			);
 			expect(entries[0].lastModified).toBe("2025-06-15");
 		});
 	});

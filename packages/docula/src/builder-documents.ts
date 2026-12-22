@@ -170,7 +170,7 @@ export function toDocsRelativePath(documentPath: string): string {
 	return documentPath.replace(/^docs\//, "");
 }
 
-export function mergeSectionWithOptions(
+function mergeSectionWithOptions(
 	section: DoculaSection,
 	options: DoculaSiteOptions,
 ): DoculaSection {

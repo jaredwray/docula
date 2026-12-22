@@ -1,12 +1,22 @@
 import fs from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DoculaBuilder, type DoculaData } from "../src/builder.js";
+import { renderIndexPage } from "../src/builder-pages.js";
+import {
+	renderFeedPage,
+	renderRobotsPage,
+	renderSiteMapPage,
+	resolveJsonLd,
+	resolveOpenGraphData,
+} from "../src/builder-seo.js";
 import { DoculaOptions } from "../src/options.js";
 import {
 	cleanupAfterEachBuildOnly,
 	cloneFixture,
+	getFileText,
 	makeTempDir,
 	setupGithubMock,
+	templateRenderer,
 } from "./test-helpers.js";
 
 vi.mock("@cacheable/net");
@@ -30,7 +40,7 @@ describe("DoculaBuilder - SEO", () => {
 			siteDescription: "Beautiful Website for Your Projects",
 			sitePath: "test/fixtures/single-page-site",
 			templatePath: "test/fixtures/template-example",
-			output: makeTempDir("sitemap-test"),
+			output: "",
 		};
 	}
 
@@ -42,15 +52,10 @@ describe("DoculaBuilder - SEO", () => {
 	});
 
 	describe("Docula Builder - Build Robots and Sitemap", () => {
-		it("should build the robots.txt (/robots.txt)", async () => {
-			const builder = new DoculaBuilder(undefined, { quiet: true });
-			const data = makeDoculaData();
-
-			await builder.buildRobotsPage(data);
-
-			expect(fs.readFileSync(`${data.output}/robots.txt`, "utf8")).toBe(
-				"User-agent: *\nDisallow:",
-			);
+		it("should build the robots.txt (/robots.txt)", () => {
+			expect(renderRobotsPage(makeDoculaData())).toEqual([
+				{ path: "robots.txt", content: "User-agent: *\nDisallow:" },
+			]);
 		});
 		it("should copy the robots.txt (/robots.txt)", async () => {
 			const sitePath = cloneFixture("test/fixtures/multi-page-site");
@@ -70,29 +75,16 @@ describe("DoculaBuilder - SEO", () => {
 				"User-agent: *\nDisallow: /meow",
 			);
 		});
-		it("should build the sitemap.xml (/sitemap.xml)", async () => {
-			const builder = new DoculaBuilder(undefined, { quiet: true });
+		it("should build the sitemap.xml (/sitemap.xml)", () => {
 			const data = makeDoculaData();
 
-			if (fs.existsSync(data.output)) {
-				await fs.promises.rm(data.output, { recursive: true });
-			}
-
-			try {
-				await builder.buildSiteMapPage(data);
-				const sitemap = await fs.promises.readFile(
-					`${data.output}/sitemap.xml`,
-					"utf8",
-				);
-				expect(sitemap).toContain("<loc>http://foo.com</loc>");
-			} finally {
-				if (fs.existsSync(data.output)) {
-					await fs.promises.rm(data.output, { recursive: true });
-				}
-			}
+			const sitemap = getFileText(
+				renderSiteMapPage(data, new DoculaOptions()),
+				"sitemap.xml",
+			);
+			expect(sitemap).toContain("<loc>http://foo.com</loc>");
 		});
-		it("should include /feed.xml in sitemap when documents exist", async () => {
-			const builder = new DoculaBuilder(undefined, { quiet: true });
+		it("should include /feed.xml in sitemap when documents exist", () => {
 			const data: DoculaData = {
 				...defaultPathFields,
 				siteUrl: "http://foo.com",
@@ -100,7 +92,7 @@ describe("DoculaBuilder - SEO", () => {
 				siteDescription: "Beautiful Website for Your Projects",
 				sitePath: "test/fixtures/multi-page-site",
 				templatePath: "test/fixtures/template-example",
-				output: makeTempDir("sitemap-feed-test"),
+				output: "",
 				documents: [
 					{
 						title: "Guide",
@@ -118,28 +110,16 @@ describe("DoculaBuilder - SEO", () => {
 				],
 			};
 
-			if (fs.existsSync(data.output)) {
-				await fs.promises.rm(data.output, { recursive: true });
-			}
-
-			try {
-				await builder.buildSiteMapPage(data);
-				const sitemap = await fs.promises.readFile(
-					`${data.output}/sitemap.xml`,
-					"utf8",
-				);
-				expect(sitemap).toContain("<loc>http://foo.com/feed.xml</loc>");
-			} finally {
-				if (fs.existsSync(data.output)) {
-					await fs.promises.rm(data.output, { recursive: true });
-				}
-			}
+			const sitemap = getFileText(
+				renderSiteMapPage(data, new DoculaOptions()),
+				"sitemap.xml",
+			);
+			expect(sitemap).toContain("<loc>http://foo.com/feed.xml</loc>");
 		});
 	});
 
 	describe("Docula Builder - Build Feed", () => {
-		it("should build the feed.xml (/feed.xml) for documentation pages", async () => {
-			const builder = new DoculaBuilder(undefined, { quiet: true });
+		it("should build the feed.xml (/feed.xml) for documentation pages", () => {
 			const data: DoculaData = {
 				...defaultPathFields,
 				siteUrl: "http://foo.com",
@@ -147,7 +127,7 @@ describe("DoculaBuilder - SEO", () => {
 				siteDescription: "Beautiful <docs> & updates",
 				sitePath: "test/fixtures/multi-page-site",
 				templatePath: "test/fixtures/template-example",
-				output: makeTempDir("feed-test"),
+				output: "",
 				documents: [
 					{
 						title: "Guide",
@@ -165,47 +145,32 @@ describe("DoculaBuilder - SEO", () => {
 				],
 			};
 
-			if (fs.existsSync(data.output)) {
-				await fs.promises.rm(data.output, { recursive: true, force: true });
-			}
-
-			try {
-				await builder.buildFeedPage(data);
-				const feed = await fs.promises.readFile(
-					`${data.output}/feed.xml`,
-					"utf8",
-				);
-				const lastBuildDateMatch = feed.match(
-					/<lastBuildDate>([^<]+)<\/lastBuildDate>/,
-				);
-				expect(feed).toContain('<rss version="2.0"');
-				expect(feed).toContain("<title>docula &amp; docs</title>");
-				expect(feed).toContain(
-					"<description>Beautiful &lt;docs&gt; &amp; updates</description>",
-				);
-				expect(feed).toContain("<link>http://foo.com/</link>");
-				expect(lastBuildDateMatch).not.toBeNull();
-				expect(
-					Number.isNaN(new Date(lastBuildDateMatch?.[1] ?? "").getTime()),
-				).toBe(false);
-				expect(feed).toContain(
-					'<atom:link href="http://foo.com/feed.xml" rel="self" type="application/rss+xml" />',
-				);
-				expect(feed).toContain("<title>Guide &amp; &quot;Tips&quot;</title>");
-				expect(feed).toContain("<link>http://foo.com/docs/guide/</link>");
-				expect(feed).toContain(
-					'<guid isPermaLink="true">http://foo.com/docs/guide/</guid>',
-				);
-				expect(feed).toContain("<description>Guide summary</description>");
-			} finally {
-				if (fs.existsSync(data.output)) {
-					await fs.promises.rm(data.output, { recursive: true, force: true });
-				}
-			}
+			const feed = getFileText(renderFeedPage(data), "feed.xml");
+			const lastBuildDateMatch = feed.match(
+				/<lastBuildDate>([^<]+)<\/lastBuildDate>/,
+			);
+			expect(feed).toContain('<rss version="2.0"');
+			expect(feed).toContain("<title>docula &amp; docs</title>");
+			expect(feed).toContain(
+				"<description>Beautiful &lt;docs&gt; &amp; updates</description>",
+			);
+			expect(feed).toContain("<link>http://foo.com/</link>");
+			expect(lastBuildDateMatch).not.toBeNull();
+			expect(
+				Number.isNaN(new Date(lastBuildDateMatch?.[1] ?? "").getTime()),
+			).toBe(false);
+			expect(feed).toContain(
+				'<atom:link href="http://foo.com/feed.xml" rel="self" type="application/rss+xml" />',
+			);
+			expect(feed).toContain("<title>Guide &amp; &quot;Tips&quot;</title>");
+			expect(feed).toContain("<link>http://foo.com/docs/guide/</link>");
+			expect(feed).toContain(
+				'<guid isPermaLink="true">http://foo.com/docs/guide/</guid>',
+			);
+			expect(feed).toContain("<description>Guide summary</description>");
 		});
 
-		it("should use a markdown excerpt when document description is empty", async () => {
-			const builder = new DoculaBuilder(undefined, { quiet: true });
+		it("should use a markdown excerpt when document description is empty", () => {
 			const data: DoculaData = {
 				...defaultPathFields,
 				siteUrl: "http://foo.com",
@@ -213,7 +178,7 @@ describe("DoculaBuilder - SEO", () => {
 				siteDescription: "Beautiful Website for Your Projects",
 				sitePath: "test/fixtures/multi-page-site",
 				templatePath: "test/fixtures/template-example",
-				output: makeTempDir("feed-excerpt-test"),
+				output: "",
 				documents: [
 					{
 						title: "Guide",
@@ -233,28 +198,13 @@ describe("DoculaBuilder - SEO", () => {
 				],
 			};
 
-			if (fs.existsSync(data.output)) {
-				await fs.promises.rm(data.output, { recursive: true, force: true });
-			}
-
-			try {
-				await builder.buildFeedPage(data);
-				const feed = await fs.promises.readFile(
-					`${data.output}/feed.xml`,
-					"utf8",
-				);
-				expect(feed).toContain(
-					"<description>This guide includes links, code, and more text for excerpt generation.</description>",
-				);
-			} finally {
-				if (fs.existsSync(data.output)) {
-					await fs.promises.rm(data.output, { recursive: true, force: true });
-				}
-			}
+			const feed = getFileText(renderFeedPage(data), "feed.xml");
+			expect(feed).toContain(
+				"<description>This guide includes links, code, and more text for excerpt generation.</description>",
+			);
 		});
 
-		it("should not include generated table of contents text in feed excerpts", async () => {
-			const builder = new DoculaBuilder(undefined, { quiet: true });
+		it("should not include generated table of contents text in feed excerpts", () => {
 			const data: DoculaData = {
 				...defaultPathFields,
 				siteUrl: "http://foo.com",
@@ -262,7 +212,7 @@ describe("DoculaBuilder - SEO", () => {
 				siteDescription: "Beautiful Website for Your Projects",
 				sitePath: "test/fixtures/multi-page-site",
 				templatePath: "test/fixtures/template-example",
-				output: makeTempDir("feed-no-toc-test"),
+				output: "",
 				documents: [
 					{
 						title: "Guide",
@@ -282,29 +232,14 @@ describe("DoculaBuilder - SEO", () => {
 				],
 			};
 
-			if (fs.existsSync(data.output)) {
-				await fs.promises.rm(data.output, { recursive: true, force: true });
-			}
-
-			try {
-				await builder.buildFeedPage(data);
-				const feed = await fs.promises.readFile(
-					`${data.output}/feed.xml`,
-					"utf8",
-				);
-				expect(feed).toContain(
-					"<description>Intro paragraph. Install details. Usage details.</description>",
-				);
-				expect(feed).not.toContain("Table of Contents");
-			} finally {
-				if (fs.existsSync(data.output)) {
-					await fs.promises.rm(data.output, { recursive: true, force: true });
-				}
-			}
+			const feed = getFileText(renderFeedPage(data), "feed.xml");
+			expect(feed).toContain(
+				"<description>Intro paragraph. Install details. Usage details.</description>",
+			);
+			expect(feed).not.toContain("Table of Contents");
 		});
 
-		it("should preserve hyphenated words in feed excerpts", async () => {
-			const builder = new DoculaBuilder(undefined, { quiet: true });
+		it("should preserve hyphenated words in feed excerpts", () => {
 			const data: DoculaData = {
 				...defaultPathFields,
 				siteUrl: "http://foo.com",
@@ -312,7 +247,7 @@ describe("DoculaBuilder - SEO", () => {
 				siteDescription: "Beautiful Website for Your Projects",
 				sitePath: "test/fixtures/multi-page-site",
 				templatePath: "test/fixtures/template-example",
-				output: makeTempDir("feed-hyphen-test"),
+				output: "",
 				documents: [
 					{
 						title: "Guide",
@@ -332,28 +267,13 @@ describe("DoculaBuilder - SEO", () => {
 				],
 			};
 
-			if (fs.existsSync(data.output)) {
-				await fs.promises.rm(data.output, { recursive: true, force: true });
-			}
-
-			try {
-				await builder.buildFeedPage(data);
-				const feed = await fs.promises.readFile(
-					`${data.output}/feed.xml`,
-					"utf8",
-				);
-				expect(feed).toContain(
-					"<description>A pre-release state-of-the-art guide. First item Second item</description>",
-				);
-			} finally {
-				if (fs.existsSync(data.output)) {
-					await fs.promises.rm(data.output, { recursive: true, force: true });
-				}
-			}
+			const feed = getFileText(renderFeedPage(data), "feed.xml");
+			expect(feed).toContain(
+				"<description>A pre-release state-of-the-art guide. First item Second item</description>",
+			);
 		});
 
-		it("should preserve intro content when markdown starts with a thematic break", async () => {
-			const builder = new DoculaBuilder(undefined, { quiet: true });
+		it("should preserve intro content when markdown starts with a thematic break", () => {
 			const data: DoculaData = {
 				...defaultPathFields,
 				siteUrl: "http://foo.com",
@@ -361,7 +281,7 @@ describe("DoculaBuilder - SEO", () => {
 				siteDescription: "Beautiful Website for Your Projects",
 				sitePath: "test/fixtures/multi-page-site",
 				templatePath: "test/fixtures/template-example",
-				output: makeTempDir("feed-thematic-break-test"),
+				output: "",
 				documents: [
 					{
 						title: "Guide",
@@ -381,28 +301,13 @@ describe("DoculaBuilder - SEO", () => {
 				],
 			};
 
-			if (fs.existsSync(data.output)) {
-				await fs.promises.rm(data.output, { recursive: true, force: true });
-			}
-
-			try {
-				await builder.buildFeedPage(data);
-				const feed = await fs.promises.readFile(
-					`${data.output}/feed.xml`,
-					"utf8",
-				);
-				expect(feed).toContain(
-					"<description>Intro content should stay. More content after the break.</description>",
-				);
-			} finally {
-				if (fs.existsSync(data.output)) {
-					await fs.promises.rm(data.output, { recursive: true, force: true });
-				}
-			}
+			const feed = getFileText(renderFeedPage(data), "feed.xml");
+			expect(feed).toContain(
+				"<description>Intro content should stay. More content after the break.</description>",
+			);
 		});
 
-		it("should not build feed.xml when no documents exist", async () => {
-			const builder = new DoculaBuilder(undefined, { quiet: true });
+		it("should not build feed.xml when no documents exist", () => {
 			const data: DoculaData = {
 				...defaultPathFields,
 				siteUrl: "http://foo.com",
@@ -410,25 +315,13 @@ describe("DoculaBuilder - SEO", () => {
 				siteDescription: "Beautiful Website for Your Projects",
 				sitePath: "test/fixtures/single-page-site",
 				templatePath: "test/fixtures/template-example",
-				output: makeTempDir("feed-no-docs"),
+				output: "",
 			};
 
-			if (fs.existsSync(data.output)) {
-				await fs.promises.rm(data.output, { recursive: true, force: true });
-			}
-
-			try {
-				await builder.buildFeedPage(data);
-				expect(fs.existsSync(`${data.output}/feed.xml`)).toBe(false);
-			} finally {
-				if (fs.existsSync(data.output)) {
-					await fs.promises.rm(data.output, { recursive: true, force: true });
-				}
-			}
+			expect(renderFeedPage(data)).toEqual([]);
 		});
 
-		it("should not include api or changelog urls in feed.xml", async () => {
-			const builder = new DoculaBuilder(undefined, { quiet: true });
+		it("should not include api or changelog urls in feed.xml", () => {
 			const data: DoculaData = {
 				...defaultPathFields,
 				siteUrl: "http://foo.com",
@@ -436,7 +329,7 @@ describe("DoculaBuilder - SEO", () => {
 				siteDescription: "Beautiful Website for Your Projects",
 				sitePath: "test/fixtures/changelog-site",
 				templatePath: "test/fixtures/template-example",
-				output: makeTempDir("feed-scope-test"),
+				output: "",
 				openApiSpecs: [{ name: "API Reference", url: "/api/swagger.json" }],
 				hasApi: true,
 				hasChangelog: true,
@@ -470,75 +363,30 @@ describe("DoculaBuilder - SEO", () => {
 				],
 			};
 
-			if (fs.existsSync(data.output)) {
-				await fs.promises.rm(data.output, { recursive: true, force: true });
-			}
-
-			try {
-				await builder.buildFeedPage(data);
-				const feed = await fs.promises.readFile(
-					`${data.output}/feed.xml`,
-					"utf8",
-				);
-				expect(feed).toContain("<link>http://foo.com/docs/doc/</link>");
-				expect(feed).not.toContain("http://foo.com/api");
-				expect(feed).not.toContain("http://foo.com/changelog");
-			} finally {
-				if (fs.existsSync(data.output)) {
-					await fs.promises.rm(data.output, { recursive: true, force: true });
-				}
-			}
+			const feed = getFileText(renderFeedPage(data), "feed.xml");
+			expect(feed).toContain("<link>http://foo.com/docs/doc/</link>");
+			expect(feed).not.toContain("http://foo.com/api");
+			expect(feed).not.toContain("http://foo.com/changelog");
 		});
 	});
 
 	describe("Docula Builder - Build Index", () => {
 		it("should build the index.html (/index.html)", async () => {
-			const builder = new DoculaBuilder(undefined, { quiet: true });
 			const data = makeDoculaData();
 			data.templates = {
 				home: "home.hbs",
 			};
 			data.sitePath = "site";
 			data.templatePath = "test/fixtures/template-example";
-			data.output = makeTempDir("index-test");
 
-			if (fs.existsSync(data.output)) {
-				await fs.promises.rm(data.output, { recursive: true });
-			}
-
-			try {
-				await builder.buildIndexPage(data);
-				const index = await fs.promises.readFile(
-					`${data.output}/index.html`,
-					"utf8",
-				);
-				expect(index).toContain("<title>docula</title>");
-			} finally {
-				if (fs.existsSync(data.output)) {
-					await fs.promises.rm(data.output, { recursive: true });
-				}
-			}
-		});
-		it("should throw an error build the index.html (/index.html)", async () => {
-			const builder = new DoculaBuilder(undefined, { quiet: true });
-			const data = makeDoculaData();
-			data.sitePath = "template";
-			data.output = makeTempDir("index-test");
-			data.templates = undefined;
-
-			try {
-				await builder.buildIndexPage(data);
-			} catch (error) {
-				expect((error as Error).message).toBe("No templates found");
-			} finally {
-				if (fs.existsSync(data.output)) {
-					await fs.promises.rm(data.output, { recursive: true });
-				}
-			}
+			const index = getFileText(
+				await renderIndexPage(templateRenderer(data.templatePath), data),
+				"index.html",
+			);
+			expect(index).toContain("<title>docula</title>");
 		});
 
 		it("should render readmeMetadata description and keywords meta tags", async () => {
-			const builder = new DoculaBuilder(undefined, { quiet: true });
 			const data: DoculaData = {
 				...defaultPathFields,
 				siteUrl: "http://foo.com",
@@ -546,7 +394,7 @@ describe("DoculaBuilder - SEO", () => {
 				siteDescription: "Site fallback description",
 				sitePath: "test/fixtures/single-page-site",
 				templatePath: "templates/modern",
-				output: makeTempDir("index-readme-meta"),
+				output: "",
 				templates: { home: "home.hbs" },
 				readmeMetadata: {
 					description: "Enriched README description",
@@ -556,29 +404,17 @@ describe("DoculaBuilder - SEO", () => {
 				},
 			};
 
-			if (fs.existsSync(data.output)) {
-				await fs.promises.rm(data.output, { recursive: true });
-			}
-
-			try {
-				await builder.buildIndexPage(data);
-				const index = await fs.promises.readFile(
-					`${data.output}/index.html`,
-					"utf8",
-				);
-				expect(index).toContain(
-					'<meta name="description" content="Enriched README description">',
-				);
-				expect(index).toContain('<meta name="keywords" content="alpha, beta">');
-			} finally {
-				if (fs.existsSync(data.output)) {
-					await fs.promises.rm(data.output, { recursive: true });
-				}
-			}
+			const index = getFileText(
+				await renderIndexPage(templateRenderer(data.templatePath), data),
+				"index.html",
+			);
+			expect(index).toContain(
+				'<meta name="description" content="Enriched README description">',
+			);
+			expect(index).toContain('<meta name="keywords" content="alpha, beta">');
 		});
 
 		it("should fall back to siteDescription when readmeMetadata is not set", async () => {
-			const builder = new DoculaBuilder(undefined, { quiet: true });
 			const data: DoculaData = {
 				...defaultPathFields,
 				siteUrl: "http://foo.com",
@@ -586,35 +422,23 @@ describe("DoculaBuilder - SEO", () => {
 				siteDescription: "Site fallback description",
 				sitePath: "test/fixtures/single-page-site",
 				templatePath: "templates/modern",
-				output: makeTempDir("index-readme-meta-fallback"),
+				output: "",
 				templates: { home: "home.hbs" },
 			};
 
-			if (fs.existsSync(data.output)) {
-				await fs.promises.rm(data.output, { recursive: true });
-			}
-
-			try {
-				await builder.buildIndexPage(data);
-				const index = await fs.promises.readFile(
-					`${data.output}/index.html`,
-					"utf8",
-				);
-				expect(index).toContain(
-					'<meta name="description" content="Site fallback description">',
-				);
-				expect(index).not.toContain('<meta name="keywords"');
-			} finally {
-				if (fs.existsSync(data.output)) {
-					await fs.promises.rm(data.output, { recursive: true });
-				}
-			}
+			const index = getFileText(
+				await renderIndexPage(templateRenderer(data.templatePath), data),
+				"index.html",
+			);
+			expect(index).toContain(
+				'<meta name="description" content="Site fallback description">',
+			);
+			expect(index).not.toContain('<meta name="keywords"');
 		});
 	});
 
 	describe("Docula Builder - resolveOpenGraphData", () => {
 		it("should return empty object when openGraph is not configured", () => {
-			const builder = new DoculaBuilder(undefined, { quiet: true });
 			const data: DoculaData = {
 				...defaultPathFields,
 				siteUrl: "https://example.com",
@@ -624,11 +448,10 @@ describe("DoculaBuilder - SEO", () => {
 				templatePath: "",
 				output: "",
 			};
-			expect(builder.resolveOpenGraphData(data, "/")).toEqual({});
+			expect(resolveOpenGraphData(data, "/")).toEqual({});
 		});
 
 		it("should return resolved OG data with site defaults", () => {
-			const builder = new DoculaBuilder(undefined, { quiet: true });
 			const data: DoculaData = {
 				...defaultPathFields,
 				siteUrl: "https://example.com",
@@ -639,7 +462,7 @@ describe("DoculaBuilder - SEO", () => {
 				output: "",
 				openGraph: {},
 			};
-			const result = builder.resolveOpenGraphData(data, "/");
+			const result = resolveOpenGraphData(data, "/");
 			expect(result.ogTitle).toBe("Test Site");
 			expect(result.ogDescription).toBe("Test Description");
 			expect(result.ogUrl).toBe("https://example.com/");
@@ -650,7 +473,6 @@ describe("DoculaBuilder - SEO", () => {
 		});
 
 		it("should use openGraph config values over site defaults", () => {
-			const builder = new DoculaBuilder(undefined, { quiet: true });
 			const data: DoculaData = {
 				...defaultPathFields,
 				siteUrl: "https://example.com",
@@ -668,7 +490,7 @@ describe("DoculaBuilder - SEO", () => {
 					twitterCard: "summary_large_image",
 				},
 			};
-			const result = builder.resolveOpenGraphData(data, "/");
+			const result = resolveOpenGraphData(data, "/");
 			expect(result.ogTitle).toBe("OG Site - OG Title");
 			expect(result.ogDescription).toBe("OG Desc");
 			expect(result.ogImage).toBe("https://example.com/og.png");
@@ -679,7 +501,6 @@ describe("DoculaBuilder - SEO", () => {
 		});
 
 		it("should use document-level ogTitle/ogDescription/ogImage over site openGraph", () => {
-			const builder = new DoculaBuilder(undefined, { quiet: true });
 			const data: DoculaData = {
 				...defaultPathFields,
 				siteUrl: "https://example.com",
@@ -699,11 +520,7 @@ describe("DoculaBuilder - SEO", () => {
 				ogDescription: "Page OG Desc",
 				ogImage: "https://example.com/page-og.png",
 			};
-			const result = builder.resolveOpenGraphData(
-				data,
-				"/docs/test/",
-				pageData,
-			);
+			const result = resolveOpenGraphData(data, "/docs/test/", pageData);
 			expect(result.ogTitle).toBe("Test Site - Page OG Title");
 			expect(result.ogDescription).toBe("Page OG Desc");
 			expect(result.ogImage).toBe("https://example.com/page-og.png");
@@ -711,7 +528,6 @@ describe("DoculaBuilder - SEO", () => {
 		});
 
 		it("should fall back to page title/description when openGraph config fields are not set", () => {
-			const builder = new DoculaBuilder(undefined, { quiet: true });
 			const data: DoculaData = {
 				...defaultPathFields,
 				siteUrl: "https://example.com",
@@ -726,17 +542,12 @@ describe("DoculaBuilder - SEO", () => {
 				title: "Page Title",
 				description: "Page Description",
 			};
-			const result = builder.resolveOpenGraphData(
-				data,
-				"/docs/page/",
-				pageData,
-			);
+			const result = resolveOpenGraphData(data, "/docs/page/", pageData);
 			expect(result.ogTitle).toBe("Test Site - Page Title");
 			expect(result.ogDescription).toBe("Page Description");
 		});
 
 		it("should use previewImage as fallback for ogImage", () => {
-			const builder = new DoculaBuilder(undefined, { quiet: true });
 			const data: DoculaData = {
 				...defaultPathFields,
 				siteUrl: "https://example.com",
@@ -750,17 +561,12 @@ describe("DoculaBuilder - SEO", () => {
 			const pageData = {
 				previewImage: "https://example.com/preview.png",
 			};
-			const result = builder.resolveOpenGraphData(
-				data,
-				"/changelog/entry/",
-				pageData,
-			);
+			const result = resolveOpenGraphData(data, "/changelog/entry/", pageData);
 			expect(result.ogImage).toBe("https://example.com/preview.png");
 			expect(result.ogTwitterCard).toBe("summary_large_image");
 		});
 
 		it("should use preview as fallback for ogDescription (changelog entries)", () => {
-			const builder = new DoculaBuilder(undefined, { quiet: true });
 			const data: DoculaData = {
 				...defaultPathFields,
 				siteUrl: "https://example.com",
@@ -774,16 +580,11 @@ describe("DoculaBuilder - SEO", () => {
 			const pageData = {
 				preview: "Changelog entry preview text",
 			};
-			const result = builder.resolveOpenGraphData(
-				data,
-				"/changelog/entry/",
-				pageData,
-			);
+			const result = resolveOpenGraphData(data, "/changelog/entry/", pageData);
 			expect(result.ogDescription).toBe("Changelog entry preview text");
 		});
 
 		it("should construct ogUrl from siteUrl, baseUrl, and pageUrl", () => {
-			const builder = new DoculaBuilder(undefined, { quiet: true });
 			const data: DoculaData = {
 				...defaultPathFields,
 				siteUrl: "https://example.com",
@@ -795,44 +596,11 @@ describe("DoculaBuilder - SEO", () => {
 				baseUrl: "/docs",
 				openGraph: {},
 			};
-			const result = builder.resolveOpenGraphData(data, "/api/");
+			const result = resolveOpenGraphData(data, "/api/");
 			expect(result.ogUrl).toBe("https://example.com/docs/api/");
 		});
 
-		it("should set twitterCard to summary when no image is present", () => {
-			const builder = new DoculaBuilder(undefined, { quiet: true });
-			const data: DoculaData = {
-				...defaultPathFields,
-				siteUrl: "https://example.com",
-				siteTitle: "Test Site",
-				siteDescription: "Test Description",
-				sitePath: "",
-				templatePath: "",
-				output: "",
-				openGraph: {},
-			};
-			const result = builder.resolveOpenGraphData(data, "/");
-			expect(result.ogTwitterCard).toBe("summary");
-		});
-
-		it("should not duplicate site name when title equals siteTitle", () => {
-			const builder = new DoculaBuilder(undefined, { quiet: true });
-			const data: DoculaData = {
-				...defaultPathFields,
-				siteUrl: "https://example.com",
-				siteTitle: "Test Site",
-				siteDescription: "Test Description",
-				sitePath: "",
-				templatePath: "",
-				output: "",
-				openGraph: {},
-			};
-			const result = builder.resolveOpenGraphData(data, "/");
-			expect(result.ogTitle).toBe("Test Site");
-		});
-
 		it("should use ogSiteName as prefix when openGraph.siteName is set", () => {
-			const builder = new DoculaBuilder(undefined, { quiet: true });
 			const data: DoculaData = {
 				...defaultPathFields,
 				siteUrl: "https://example.com",
@@ -848,11 +616,7 @@ describe("DoculaBuilder - SEO", () => {
 			const pageData = {
 				title: "Guide",
 			};
-			const result = builder.resolveOpenGraphData(
-				data,
-				"/docs/guide/",
-				pageData,
-			);
+			const result = resolveOpenGraphData(data, "/docs/guide/", pageData);
 			expect(result.ogTitle).toBe("Brand - Guide");
 		});
 	});
@@ -869,8 +633,7 @@ describe("DoculaBuilder - SEO", () => {
 		};
 
 		it("should generate WebSite schema for home page", () => {
-			const builder = new DoculaBuilder(undefined, { quiet: true });
-			const result = builder.resolveJsonLd("home", baseData, "/");
+			const result = resolveJsonLd("home", baseData, "/");
 			expect(result).toContain('<script type="application/ld+json">');
 			expect(result).toContain("</script>");
 			const json = JSON.parse(
@@ -886,14 +649,13 @@ describe("DoculaBuilder - SEO", () => {
 		});
 
 		it("should generate TechArticle schema for docs page", () => {
-			const builder = new DoculaBuilder(undefined, { quiet: true });
 			const pageData = {
 				title: "Getting Started",
 				description: "Learn how to use the tool",
 				lastModified: "2024-01-15",
 				keywords: ["docs", "tutorial"],
 			};
-			const result = builder.resolveJsonLd(
+			const result = resolveJsonLd(
 				"docs",
 				baseData,
 				"/docs/getting-started/",
@@ -917,17 +679,11 @@ describe("DoculaBuilder - SEO", () => {
 		});
 
 		it("should generate TechArticle without dateModified when lastModified is missing", () => {
-			const builder = new DoculaBuilder(undefined, { quiet: true });
 			const pageData = {
 				title: "Page",
 				description: "Desc",
 			};
-			const result = builder.resolveJsonLd(
-				"docs",
-				baseData,
-				"/docs/page/",
-				pageData,
-			);
+			const result = resolveJsonLd("docs", baseData, "/docs/page/", pageData);
 			const json = JSON.parse(
 				result
 					.replace('<script type="application/ld+json">\n', "")
@@ -938,8 +694,7 @@ describe("DoculaBuilder - SEO", () => {
 		});
 
 		it("should fall back to site defaults for docs without page data", () => {
-			const builder = new DoculaBuilder(undefined, { quiet: true });
-			const result = builder.resolveJsonLd("docs", baseData, "/docs/page/");
+			const result = resolveJsonLd("docs", baseData, "/docs/page/");
 			const json = JSON.parse(
 				result
 					.replace('<script type="application/ld+json">\n', "")
@@ -950,8 +705,7 @@ describe("DoculaBuilder - SEO", () => {
 		});
 
 		it("should generate WebPage schema for api page", () => {
-			const builder = new DoculaBuilder(undefined, { quiet: true });
-			const result = builder.resolveJsonLd("api", baseData, "/api/");
+			const result = resolveJsonLd("api", baseData, "/api/");
 			const json = JSON.parse(
 				result
 					.replace('<script type="application/ld+json">\n', "")
@@ -964,12 +718,7 @@ describe("DoculaBuilder - SEO", () => {
 		});
 
 		it("should generate CollectionPage schema for changelog page", () => {
-			const builder = new DoculaBuilder(undefined, { quiet: true });
-			const result = builder.resolveJsonLd(
-				"changelog",
-				baseData,
-				"/changelog/",
-			);
+			const result = resolveJsonLd("changelog", baseData, "/changelog/");
 			const json = JSON.parse(
 				result
 					.replace('<script type="application/ld+json">\n', "")
@@ -982,14 +731,13 @@ describe("DoculaBuilder - SEO", () => {
 		});
 
 		it("should generate BlogPosting schema for changelog entry", () => {
-			const builder = new DoculaBuilder(undefined, { quiet: true });
 			const pageData = {
 				title: "v2.0 Release",
 				date: "2024-03-01",
 				preview: "Major release with new features",
 				previewImage: "https://example.com/v2.png",
 			};
-			const result = builder.resolveJsonLd(
+			const result = resolveJsonLd(
 				"changelog-entry",
 				baseData,
 				"/changelog/v2-release/",
@@ -1013,11 +761,10 @@ describe("DoculaBuilder - SEO", () => {
 		});
 
 		it("should generate BlogPosting without optional fields when missing", () => {
-			const builder = new DoculaBuilder(undefined, { quiet: true });
 			const pageData = {
 				title: "Update",
 			};
-			const result = builder.resolveJsonLd(
+			const result = resolveJsonLd(
 				"changelog-entry",
 				baseData,
 				"/changelog/update/",
@@ -1033,14 +780,13 @@ describe("DoculaBuilder - SEO", () => {
 		});
 
 		it("should prefer description over preview for changelog-entry schema", () => {
-			const builder = new DoculaBuilder(undefined, { quiet: true });
 			const pageData = {
 				title: "v3.0 Release",
 				date: "2024-05-01",
 				description: "SEO optimized description",
 				preview: "Raw preview content",
 			};
-			const result = builder.resolveJsonLd(
+			const result = resolveJsonLd(
 				"changelog-entry",
 				baseData,
 				"/changelog/v3/",
@@ -1055,12 +801,11 @@ describe("DoculaBuilder - SEO", () => {
 		});
 
 		it("should include keywords in changelog-entry BlogPosting schema", () => {
-			const builder = new DoculaBuilder(undefined, { quiet: true });
 			const pageData = {
 				title: "v3.0 Release",
 				keywords: ["release", "changelog"],
 			};
-			const result = builder.resolveJsonLd(
+			const result = resolveJsonLd(
 				"changelog-entry",
 				baseData,
 				"/changelog/v3/",
@@ -1075,11 +820,10 @@ describe("DoculaBuilder - SEO", () => {
 		});
 
 		it("should omit keywords from changelog-entry when not provided", () => {
-			const builder = new DoculaBuilder(undefined, { quiet: true });
 			const pageData = {
 				title: "v3.0 Release",
 			};
-			const result = builder.resolveJsonLd(
+			const result = resolveJsonLd(
 				"changelog-entry",
 				baseData,
 				"/changelog/v3/",
@@ -1094,9 +838,8 @@ describe("DoculaBuilder - SEO", () => {
 		});
 
 		it("should respect baseUrl in generated URLs", () => {
-			const builder = new DoculaBuilder(undefined, { quiet: true });
 			const dataWithBase = { ...baseData, baseUrl: "/project" };
-			const result = builder.resolveJsonLd("home", dataWithBase, "/");
+			const result = resolveJsonLd("home", dataWithBase, "/");
 			const json = JSON.parse(
 				result
 					.replace('<script type="application/ld+json">\n', "")
@@ -1106,8 +849,7 @@ describe("DoculaBuilder - SEO", () => {
 		});
 
 		it("should return empty string for changelog-entry with no title", () => {
-			const builder = new DoculaBuilder(undefined, { quiet: true });
-			const result = builder.resolveJsonLd(
+			const result = resolveJsonLd(
 				"changelog-entry",
 				baseData,
 				"/changelog/entry/",
@@ -1116,8 +858,7 @@ describe("DoculaBuilder - SEO", () => {
 		});
 
 		it("should return empty string for changelog-entry with empty title", () => {
-			const builder = new DoculaBuilder(undefined, { quiet: true });
-			const result = builder.resolveJsonLd(
+			const result = resolveJsonLd(
 				"changelog-entry",
 				baseData,
 				"/changelog/entry/",
@@ -1127,13 +868,12 @@ describe("DoculaBuilder - SEO", () => {
 		});
 
 		it("should properly escape special characters in JSON", () => {
-			const builder = new DoculaBuilder(undefined, { quiet: true });
 			const dataWithSpecialChars = {
 				...baseData,
 				siteTitle: 'Test "Site" <br>',
 				siteDescription: "Description with 'quotes' & ampersands",
 			};
-			const result = builder.resolveJsonLd("home", dataWithSpecialChars, "/");
+			const result = resolveJsonLd("home", dataWithSpecialChars, "/");
 			// Should not throw when parsing
 			const json = JSON.parse(
 				result
