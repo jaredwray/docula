@@ -1,9 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
-import { Ecto } from "ecto";
 import { Hashery } from "hashery";
-import { Writr, type WritrOptions } from "writr";
+import { parseOpenApiSpec } from "./api-parser.js";
 import {
 	createAIModel,
 	enrichChangelogEntries,
@@ -14,7 +13,6 @@ import {
 } from "./builder-ai.js";
 import {
 	renderApiContent as _renderApiContent,
-	renderAllApiPages,
 	renderApiHomePage,
 	renderApiPage,
 } from "./builder-api.js";
@@ -44,7 +42,6 @@ import {
 	getDocuments as _getDocuments,
 	getSections as _getSections,
 	mergeSectionWithOptions as _mergeSectionWithOptions,
-	toDocsRelativePath,
 } from "./builder-documents.js";
 import {
 	type DoculaAssetGroup,
@@ -52,11 +49,14 @@ import {
 	mergeTemplateOverrides,
 } from "./builder-files.js";
 import { renderLlmsFiles } from "./builder-llm.js";
+import { writeOutputFiles } from "./builder-output.js";
 import {
-	type DoculaOutputFile,
-	toOutputPath,
-	writeOutputFiles,
-} from "./builder-output.js";
+	renderAnnouncementSection,
+	renderDocsHomePage,
+	renderDocsPages,
+	renderIndexPage,
+	renderReadmeSection,
+} from "./builder-pages.js";
 import { renderSearchIndex } from "./builder-search.js";
 import {
 	resolveJsonLd as _resolveJsonLd,
@@ -66,21 +66,20 @@ import {
 	renderSiteMapPage,
 } from "./builder-seo.js";
 import {
-	assertSafeOutputRoot,
-	buildGtmEnvironmentParams,
 	buildUrlPath,
 	hasUnsafePathSegment,
-	isConfinedRegularFile,
 	isRemoteUrl,
 } from "./builder-utils.js";
 import { DoculaConsole } from "./console.js";
 import {
 	Github,
 	type GithubCacheConfig,
-	type GithubData,
 	type GithubOptions,
 } from "./github.js";
 import { DoculaOptions } from "./options.js";
+import { assertSafeOutputRoot, isConfinedRegularFile } from "./path-checks.js";
+import { safeFetch } from "./safe-fetch.js";
+import { createSiteData } from "./site-data.js";
 import type { DoculaSiteFiles } from "./site-files.js";
 import {
 	findFaviconFile,
@@ -88,6 +87,17 @@ import {
 	loadOpenApiSpecFile,
 	loadSiteFiles,
 } from "./site-loader.js";
+import { renderSite } from "./site-render.js";
+import {
+	createTemplateRenderer,
+	type DoculaRenderTemplate,
+} from "./template-engine.js";
+import {
+	type DoculaTemplateFiles,
+	findTemplateFile,
+	selectTemplates,
+} from "./template-files.js";
+import { loadTemplateFiles } from "./template-loader.js";
 import { resolveTemplatePath } from "./template-resolver.js";
 import type {
 	BuildManifest,
@@ -95,8 +105,10 @@ import type {
 	DoculaData,
 	DoculaDocument,
 	DoculaOpenApiSpecEntry,
+	DoculaOutputFile,
 	DoculaSection,
 	DoculaTemplates,
+	GithubData,
 } from "./types.js";
 
 // Re-export all types for backward compatibility
@@ -108,11 +120,6 @@ export type {
 	DoculaSection,
 	DoculaTemplates,
 } from "./types.js";
-
-const writrOptions: WritrOptions = {
-	throwOnEmitError: false,
-	throwOnEmptyListeners: false,
-};
 
 export type DoculaBuilderOptions = {
 	console?: DoculaConsole;
@@ -132,13 +139,13 @@ export type DoculaBuild = {
  */
 type DoculaSite = {
 	data: DoculaData;
+	templates: DoculaTemplateFiles;
 	assets: DoculaAssetGroup[];
 	manifest: BuildManifest;
 };
 
 export class DoculaBuilder {
 	private readonly _options: DoculaOptions = new DoculaOptions();
-	private readonly _ecto: Ecto;
 	private readonly _console: DoculaConsole;
 	private readonly _hash = new Hashery();
 	public onReleaseChangelog?: (
@@ -155,8 +162,8 @@ export class DoculaBuilder {
 		return this._console;
 	}
 
-	// biome-ignore lint/suspicious/noExplicitAny: need to fix
-	constructor(options?: DoculaBuilderOptions, engineOptions?: any) {
+	// The template engine has no options. Only tests give the second value.
+	constructor(options?: DoculaBuilderOptions, _engineOptions?: unknown) {
 		if (options) {
 			this._options = options;
 		}
@@ -169,8 +176,6 @@ export class DoculaBuilder {
 				this._console.quiet = true;
 			}
 		}
-
-		this._ecto = new Ecto(engineOptions);
 	}
 
 	public get options(): DoculaOptions {
@@ -194,7 +199,14 @@ export class DoculaBuilder {
 			return undefined;
 		}
 
-		const build = await this.render(site);
+		const files = await renderSite({
+			data: site.data,
+			options: this.options,
+			templates: site.templates,
+			assets: site.assets.flatMap((group) => group.files),
+			logger: this._console,
+		});
+		const build = { data: site.data, files };
 		await this.write(site, build);
 
 		const executionTime = Date.now() - startTime;
@@ -203,10 +215,10 @@ export class DoculaBuilder {
 	}
 
 	/**
-	 * Read all that the render step needs: the site folder, the template folder
-	 * and the GitHub data. This step also makes the site folder and writes the
-	 * cache of the site. The result is `undefined` when nothing changed after
-	 * the last build.
+	 * Read all that the render step needs: the site folder, the template folder,
+	 * the GitHub data and the remote OpenAPI specs. This step also makes the
+	 * site folder and writes the cache of the site. The result is `undefined`
+	 * when nothing changed after the last build.
 	 */
 	private async load(): Promise<DoculaSite | undefined> {
 		// Resolve the template path from options and apply any local overrides
@@ -273,68 +285,14 @@ export class DoculaBuilder {
 		// being copied into sitePath.
 		const autoReadmeResult = await this.autoReadme();
 
-		// Read the text files of the site one time
+		// Read the text files of the site and of the template one time
 		const siteFiles = loadSiteFiles(this.options.sitePath);
-		const siteReadmeContent = siteFiles.get("README.md")?.content;
-		const siteReadmeExists = siteReadmeContent !== undefined;
-
-		// Set the site options
-		const doculaData: DoculaData = {
-			siteUrl: this.options.siteUrl,
-			siteTitle: this.options.siteTitle,
-			siteDescription: this.options.siteDescription,
-			sitePath: this.options.sitePath,
-			templatePath: resolvedTemplatePath,
-			output: this.options.output,
-			githubPath: this.options.githubPath,
-			sections: this.options.sections,
-			hasReadme: siteReadmeExists || autoReadmeResult !== undefined,
-			hasRobotsTxt: siteFiles.has("robots.txt"),
-			readmeContent: autoReadmeResult?.content,
-			siteReadmeContent,
-			announcementContent: siteFiles.get("announcement.md")?.content,
-			themeMode: this.options.themeMode,
-			cookieAuth: this.options.cookieAuth,
-			headerLinks: this.options.headerLinks,
-			googleTagManager: this.options.googleTagManager,
-			isGtag: this.options.googleTagManager?.startsWith("G-") ?? false,
-			googleTagManagerParams: buildGtmEnvironmentParams(
-				this.options.googleTagManagerAuth,
-				this.options.googleTagManagerEnv,
-			),
-			enableLlmsTxt: this.options.enableLlmsTxt,
-			llmsTxtOverride: siteFiles.get("llms.txt")?.content,
-			llmsFullTxtOverride: siteFiles.get("llms-full.txt")?.content,
-			homeUrl: this.options.homeUrl,
-			baseUrl: this.options.baseUrl,
-			docsPath: this.options.docsPath,
-			apiPath: this.options.apiPath,
-			changelogPath: this.options.changelogPath,
-			docsUrl: buildUrlPath(this.options.baseUrl, this.options.docsPath),
-			apiUrl: buildUrlPath(this.options.baseUrl, this.options.apiPath),
-			changelogUrl: buildUrlPath(
-				this.options.baseUrl,
-				this.options.changelogPath,
-			),
-			editPageUrl: this.options.editPageUrl,
-			openGraph: this.options.openGraph,
-		};
-
-		// Resolve the favicon. Prefer a user-supplied favicon.ico, falling
-		// back to logo.svg or logo.png so sites without a favicon still get
-		// one auto-generated from their logo.
-		const resolvedFavicon = findFaviconFile(this.options.sitePath);
-		if (resolvedFavicon) {
-			doculaData.faviconUrl = buildUrlPath(
-				this.options.baseUrl,
-				resolvedFavicon,
-			);
-		}
+		const templates = loadTemplateFiles(resolvedTemplatePath);
 
 		// Track README.md in asset hashes for change detection. Prefer the
 		// site README when it exists; otherwise track the root README that
 		// autoReadme resolved so edits to it still invalidate the cache.
-		if (siteReadmeExists) {
+		if (siteFiles.has("README.md")) {
 			currentAssetHashes["README.md"] = hashFile(
 				this._hash,
 				path.join(this.options.sitePath, "README.md"),
@@ -346,86 +304,23 @@ export class DoculaBuilder {
 			);
 		}
 
-		doculaData.openApiSpecs = this.loadOpenApiSpecs();
-
-		// Get data from github
-		if (this.options.githubPath) {
-			doculaData.github = await this.getGithubData(this.options.githubPath);
-		}
-		doculaData.documents = this.getDocuments(siteFiles, doculaData);
-		// Get the sections
-		doculaData.sections = this.getSections(siteFiles, this.options);
-
-		doculaData.hasDocuments = doculaData.documents?.length > 0;
-		doculaData.hasFeed = doculaData.hasDocuments;
-
-		// Get file-based changelog entries
-		const fileChangelogEntries = this.getChangelogEntries(siteFiles);
-
-		// Check if a changelog template exists
-		const hasChangelogTemplate =
-			(await this.getTemplateFile(resolvedTemplatePath, "changelog")) !==
-			undefined;
-
-		// Merge release-based changelog entries if enabled
-		let allChangelogEntries = [...fileChangelogEntries];
-		if (
-			this._options.enableReleaseChangelog &&
-			hasChangelogTemplate &&
-			doculaData.github?.releases &&
-			Array.isArray(doculaData.github.releases) &&
-			doculaData.github.releases.length > 0
-		) {
-			let releaseEntries = this.getReleasesAsChangelogEntries(
-				// biome-ignore lint/suspicious/noExplicitAny: GitHub release objects
-				doculaData.github.releases as any[],
-			);
-
-			if (this.onReleaseChangelog) {
-				try {
-					releaseEntries = await this.onReleaseChangelog(
-						releaseEntries,
-						this._console,
-					);
-				} catch (error) {
-					this._console.error(
-						`onReleaseChangelog error: ${(error as Error).message}`,
-					);
-				}
-			}
-
-			allChangelogEntries = [...allChangelogEntries, ...releaseEntries];
-		}
-
-		// Sort merged entries by date descending (newest first), invalid dates go to the end
-		allChangelogEntries.sort((a, b) => {
-			const dateA = new Date(a.date).getTime();
-			const dateB = new Date(b.date).getTime();
-			if (Number.isNaN(dateA) && Number.isNaN(dateB)) {
-				return 0;
-			}
-
-			if (Number.isNaN(dateA)) {
-				return 1;
-			}
-
-			if (Number.isNaN(dateB)) {
-				return -1;
-			}
-
-			return dateB - dateA;
+		const openApiSpecs = this.loadOpenApiSpecs();
+		const doculaData = await createSiteData({
+			options: this.options,
+			templatePath: resolvedTemplatePath,
+			files: siteFiles,
+			templates,
+			readme: autoReadmeResult?.content,
+			favicon: findFaviconFile(this.options.sitePath),
+			openApiSpecs,
+			github: this.options.githubPath
+				? await this.getGithubData(this.options.githubPath)
+				: undefined,
+			onReleaseEntries: async (entries) => this.changeReleaseEntries(entries),
 		});
-
-		doculaData.changelogEntries = allChangelogEntries;
-		doculaData.hasChangelog =
-			allChangelogEntries.length > 0 && hasChangelogTemplate;
-
-		// Search is available when enabled and there is indexable content
-		// (documentation pages and/or changelog entries).
-		doculaData.enableSearch = Boolean(
-			this.options.enableSearch &&
-				(doculaData.hasDocuments || doculaData.hasChangelog),
-		);
+		if (doculaData.hasApi) {
+			await this.loadRemoteSpecs(openApiSpecs);
+		}
 
 		// AI metadata enrichment for OG/meta tags
 		/* v8 ignore next 40 -- @preserve */
@@ -464,21 +359,6 @@ export class DoculaBuilder {
 			}
 		}
 
-		// Get the templates to use
-		doculaData.templates = await this.getTemplates(
-			resolvedTemplatePath,
-			doculaData.hasDocuments,
-			doculaData.hasChangelog,
-		);
-		doculaData.hasApi = Boolean(
-			doculaData.openApiSpecs &&
-				doculaData.openApiSpecs.length > 0 &&
-				doculaData.templates?.api,
-		);
-
-		// Set lastModified for pages without a specific source file (home, changelog listing, API)
-		doculaData.lastModified = new Date().toISOString().split("T")[0];
-
 		const assets = listAssets(
 			this._hash,
 			this._options,
@@ -489,6 +369,7 @@ export class DoculaBuilder {
 
 		return {
 			data: doculaData,
+			templates,
 			assets,
 			manifest: {
 				version: 1,
@@ -548,102 +429,46 @@ export class DoculaBuilder {
 	}
 
 	/**
-	 * Render each page and each feed, and put the assets in the list of files.
-	 * This step does not write to the disk.
+	 * Get the text of each remote spec. A page without the text of a spec shows
+	 * no operations, so an error here does not stop the build.
 	 */
-	private async render(site: DoculaSite): Promise<DoculaBuild> {
-		const { data } = site;
-		const files: DoculaOutputFile[] = [];
+	private async loadRemoteSpecs(
+		specs: DoculaOpenApiSpecEntry[],
+	): Promise<void> {
+		for (const spec of specs) {
+			if (!isRemoteUrl(spec.url)) {
+				continue;
+			}
 
-		// Build the home page (index.html) based on content detection
-		this._console.step("Building pages...");
-		if (data.hasReadme) {
-			files.push(...(await this.renderIndexPage(data)));
-			this._console.fileBuilt("index.html");
-		} else if (data.hasDocuments) {
-			files.push(...(await this.renderDocsHomePage(data)));
-			this._console.fileBuilt("index.html");
-		} else if (data.hasApi) {
-			files.push(...(await renderApiHomePage(this._ecto, data)));
-			this._console.fileBuilt("index.html");
-		} else {
-			this._console.error(
-				"No content found for the home page. " +
-					"Add a README.md, docs/ folder, or api/swagger.json to your site directory.",
-			);
-		}
-
-		// Build the sitemap (/sitemap.xml)
-		files.push(...renderSiteMapPage(data, this._options));
-		this._console.fileBuilt("sitemap.xml");
-
-		// Build the robots.txt (/robots.txt)
-		files.push(...renderRobotsPage(data));
-		this._console.fileBuilt("robots.txt");
-
-		// Build the RSS feed (/feed.xml)
-		if (data.hasDocuments) {
-			files.push(...renderFeedPage(data));
-			this._console.fileBuilt("feed.xml");
-		}
-
-		// Build the changelog JSON feeds (/changelog.json and /changelog-latest.json)
-		// Require the changelog-entry template so feed URLs don't point to pages that were never built.
-		if (data.hasChangelog && data.templates?.changelogEntry) {
-			files.push(...renderChangelogFeedJson(data));
-			this._console.fileBuilt("changelog.json");
-			files.push(...renderChangelogLatestFeedJson(data, this._options));
-			this._console.fileBuilt("changelog-latest.json");
-		}
-
-		if (data.hasDocuments) {
-			this._console.step("Building documentation pages...");
-			files.push(...(await this.renderDocsPages(data)));
-			/* v8 ignore next 3 -- @preserve */
-			for (const document of data.documents ?? []) {
-				this._console.fileBuilt(document.urlPath);
+			try {
+				const response = await safeFetch(spec.url);
+				const content = await response.text();
+				parseOpenApiSpec(content);
+				spec.remoteContent = content;
+			} catch {
+				// The page then shows no operations.
 			}
 		}
+	}
 
-		// Build the API documentation page
-		if (data.hasApi) {
-			this._console.step("Building API page...");
-			files.push(...(await renderAllApiPages(this._ecto, data)));
-			this._console.fileBuilt(`${this.options.apiPath}/index.html`);
-		}
-
-		// Build changelog pages (/changelog/index.html and /changelog/{slug}/index.html)
-		if (data.hasChangelog) {
-			this._console.step("Building changelog...");
-			files.push(
-				...(await renderChangelogPage(this._ecto, this._options, data)),
-			);
-			this._console.fileBuilt(`${this.options.changelogPath}/index.html`);
-			files.push(...(await renderChangelogEntryPages(this._ecto, data)));
-			/* v8 ignore next 3 -- @preserve */
-			for (const entry of data.changelogEntries ?? []) {
-				this._console.fileBuilt(
-					`${this.options.changelogPath}/${entry.slug}/index.html`,
+	/**
+	 * Call the `onReleaseChangelog` hook of the site configuration. If the hook
+	 * fails, the entries do not change.
+	 */
+	private async changeReleaseEntries(
+		entries: DoculaChangelogEntry[],
+	): Promise<DoculaChangelogEntry[]> {
+		if (this.onReleaseChangelog) {
+			try {
+				return await this.onReleaseChangelog(entries, this._console);
+			} catch (error) {
+				this._console.error(
+					`onReleaseChangelog error: ${(error as Error).message}`,
 				);
 			}
 		}
 
-		// The assets come before the LLM files and the search index, so an asset
-		// cannot replace those files
-		files.push(...site.assets.flatMap((group) => group.files));
-
-		// Build the LLM index/content files
-		/* v8 ignore next 3 -- @preserve */
-		if (this.options.enableLlmsTxt) {
-			this._console.step("Building LLM files...");
-		}
-
-		files.push(...(await renderLlmsFiles(this._options, this._console, data)));
-
-		// Build the search index (search-index.json) consumed by the client UI
-		files.push(...renderSearchIndex(this._console, data));
-
-		return { data, files };
+		return entries;
 	}
 
 	/**
@@ -848,68 +673,30 @@ export class DoculaBuilder {
 		hasDocuments: boolean,
 		hasChangelog = false,
 	): Promise<DoculaTemplates> {
-		const templates: DoculaTemplates = {
-			home: "",
-		};
-
-		if (fs.existsSync(templatePath)) {
-			const home = await this.getTemplateFile(templatePath, "home");
-			/* v8 ignore next -- @preserve */
-			if (home) {
-				templates.home = home;
-			}
-
-			const documentPage = hasDocuments
-				? await this.getTemplateFile(templatePath, "docs")
-				: undefined;
-
-			if (documentPage) {
-				templates.docPage = documentPage;
-			}
-
-			const apiPage = await this.getTemplateFile(templatePath, "api");
-
-			if (apiPage) {
-				templates.api = apiPage;
-			}
-
-			const changelogPage = hasChangelog
-				? await this.getTemplateFile(templatePath, "changelog")
-				: undefined;
-
-			if (changelogPage) {
-				templates.changelog = changelogPage;
-			}
-
-			const changelogEntryPage = hasChangelog
-				? await this.getTemplateFile(templatePath, "changelog-entry")
-				: undefined;
-
-			if (changelogEntryPage) {
-				templates.changelogEntry = changelogEntryPage;
-			}
-		} else {
-			throw new Error(`No template path found at ${templatePath}`);
-		}
-
-		return templates;
+		return selectTemplates(
+			loadTemplateFiles(templatePath),
+			hasDocuments,
+			hasChangelog,
+		);
 	}
 
 	public async getTemplateFile(
-		path: string,
+		templatePath: string,
 		name: string,
 	): Promise<string | undefined> {
-		let result: string | undefined;
-		const files = await fs.promises.readdir(path);
-		for (const file of files) {
-			const fileName = file.split(".");
-			if (fileName[0].toString().toLowerCase() === name.toLowerCase()) {
-				result = file.toString();
-				break;
-			}
-		}
+		return findTemplateFile(loadTemplateFiles(templatePath), name);
+	}
 
-		return result;
+	/**
+	 * Give a function that renders the templates of `data.templatePath`. It
+	 * reads the folder when the first page renders.
+	 */
+	private templateRenderer(data: DoculaData): DoculaRenderTemplate {
+		let render: DoculaRenderTemplate | undefined;
+		return async (name, templateData) => {
+			render ??= createTemplateRenderer(loadTemplateFiles(data.templatePath));
+			return render(name, templateData);
+		};
 	}
 
 	public async buildRobotsPage(data: DoculaData): Promise<void> {
@@ -971,159 +758,52 @@ export class DoculaBuilder {
 	}
 
 	public async buildIndexPage(data: DoculaData): Promise<void> {
-		await writeOutputFiles(data, await this.renderIndexPage(data));
-	}
-
-	private async renderIndexPage(data: DoculaData): Promise<DoculaOutputFile[]> {
-		if (data.templates) {
-			const indexTemplate = `${data.templatePath}/${data.templates.home}`;
-
-			let content: string | undefined;
-
-			if (!data.hasDocuments) {
-				content = await this.buildReadmeSection(data);
-			}
-
-			const announcement = await this.buildAnnouncementSection(data);
-
-			const readmeMeta = data.readmeMetadata;
-			const indexContent = await this._ecto.renderFromFile(
-				indexTemplate,
-				{
-					...data,
-					content,
-					announcement,
-					description: readmeMeta?.description ?? data.siteDescription,
-					keywords: readmeMeta?.keywords,
-					...this.resolveOpenGraphData(data, "/", readmeMeta),
-					jsonLd: this.resolveJsonLd("home", data, "/"),
-				},
-				data.templatePath,
-			);
-			return [{ path: "index.html", content: indexContent }];
-		}
-
-		throw new Error("No templates found");
+		await writeOutputFiles(
+			data,
+			await renderIndexPage(this.templateRenderer(data), data),
+		);
 	}
 
 	public async buildDocsHomePage(data: DoculaData): Promise<void> {
-		await writeOutputFiles(data, await this.renderDocsHomePage(data));
-	}
-
-	private async renderDocsHomePage(
-		data: DoculaData,
-	): Promise<DoculaOutputFile[]> {
-		if (!data.templates?.docPage) {
-			throw new Error("No docPage template found for docs home page");
-		}
-
-		if (!data.documents?.length) {
-			throw new Error("No documents found for docs home page");
-		}
-
-		const documentsTemplate = `${data.templatePath}/${data.templates.docPage}`;
-		const firstDocument = data.documents[0];
-
-		if (!data.sidebarItems) {
-			data.sidebarItems = this.generateSidebarItems(data);
-		}
-
-		let editPageDocUrl: string | undefined;
-		if (data.editPageUrl) {
-			editPageDocUrl = `${data.editPageUrl}/${toDocsRelativePath(firstDocument.documentPath)}`;
-		}
-
-		const documentContent = await this._ecto.renderFromFile(
-			documentsTemplate,
-			{
-				...data,
-				...firstDocument,
-				editPageDocUrl,
-				...this.resolveOpenGraphData(data, "/", firstDocument),
-				jsonLd: this.resolveJsonLd("docs", data, "/", firstDocument),
-			},
-			data.templatePath,
+		await writeOutputFiles(
+			data,
+			await renderDocsHomePage(this.templateRenderer(data), data),
 		);
-		return [{ path: "index.html", content: documentContent }];
 	}
 
 	public async buildReadmeSection(data: DoculaData): Promise<string> {
-		let htmlReadme = "";
-		if (data.readmeContent !== undefined) {
-			// Strip leading h1 heading so the rendered single-page does not
-			// duplicate the site title already present in the <title> tag.
-			const content = data.readmeContent.replace(/^\s*#\s+[^\r\n]*[\r\n]*/, "");
-			htmlReadme = await new Writr(content, writrOptions).render();
-		} else if (data.siteReadmeContent !== undefined) {
-			htmlReadme = await new Writr(
-				data.siteReadmeContent,
-				writrOptions,
-			).render();
-		}
-
-		return htmlReadme;
+		return renderReadmeSection(data);
 	}
 
 	public async buildAnnouncementSection(
 		data: DoculaData,
 	): Promise<string | undefined> {
-		if (data.announcementContent !== undefined) {
-			return new Writr(data.announcementContent, writrOptions).render();
-		}
-
-		return undefined;
+		return renderAnnouncementSection(data);
 	}
 
 	public async buildDocsPages(data: DoculaData): Promise<void> {
-		await writeOutputFiles(data, await this.renderDocsPages(data));
-	}
-
-	private async renderDocsPages(data: DoculaData): Promise<DoculaOutputFile[]> {
-		if (data.templates && data.documents?.length) {
-			const documentsTemplate = `${data.templatePath}/${data.templates.docPage}`;
-			data.sidebarItems = this.generateSidebarItems(data);
-
-			const promises = data.documents.map(
-				async (document): Promise<DoculaOutputFile> => {
-					let editPageDocUrl: string | undefined;
-					if (data.editPageUrl) {
-						editPageDocUrl = `${data.editPageUrl}/${toDocsRelativePath(document.documentPath)}`;
-					}
-
-					const docPageUrl = document.urlPath.replace(/\/index\.html$/, "/");
-					const documentContent = await this._ecto.renderFromFile(
-						documentsTemplate,
-						{
-							...data,
-							...document,
-							editPageDocUrl,
-							...this.resolveOpenGraphData(data, docPageUrl, document),
-							jsonLd: this.resolveJsonLd("docs", data, docPageUrl, document),
-						},
-						data.templatePath,
-					);
-					return {
-						path: toOutputPath(document.urlPath),
-						content: documentContent,
-					};
-				},
-			);
-			return Promise.all(promises);
-		}
-
-		throw new Error("No templates found");
+		await writeOutputFiles(
+			data,
+			await renderDocsPages(this.templateRenderer(data), data),
+		);
 	}
 
 	public async renderApiContent(data: DoculaData): Promise<string> {
-		return _renderApiContent(this._ecto, data);
+		return _renderApiContent(this.templateRenderer(data), data);
 	}
 
 	public async buildApiPage(data: DoculaData): Promise<void> {
-		await writeOutputFiles(data, await renderApiPage(this._ecto, data));
+		await writeOutputFiles(
+			data,
+			await renderApiPage(this.templateRenderer(data), data),
+		);
 	}
 
 	public async buildApiHomePage(data: DoculaData): Promise<void> {
-		await writeOutputFiles(data, await renderApiHomePage(this._ecto, data));
+		await writeOutputFiles(
+			data,
+			await renderApiHomePage(this.templateRenderer(data), data),
+		);
 	}
 
 	public getChangelogEntries(files: DoculaSiteFiles): DoculaChangelogEntry[] {
@@ -1155,14 +835,18 @@ export class DoculaBuilder {
 	public async buildChangelogPage(data: DoculaData): Promise<void> {
 		await writeOutputFiles(
 			data,
-			await renderChangelogPage(this._ecto, this._options, data),
+			await renderChangelogPage(
+				this.templateRenderer(data),
+				this._options,
+				data,
+			),
 		);
 	}
 
 	public async buildChangelogEntryPages(data: DoculaData): Promise<void> {
 		await writeOutputFiles(
 			data,
-			await renderChangelogEntryPages(this._ecto, data),
+			await renderChangelogEntryPages(this.templateRenderer(data), data),
 		);
 	}
 

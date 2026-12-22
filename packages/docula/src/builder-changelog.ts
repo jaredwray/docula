@@ -1,16 +1,23 @@
 import path from "node:path";
-import type { Ecto } from "ecto";
 import { Writr, type WritrOptions } from "writr";
-import { type DoculaOutputFile, toOutputPath } from "./builder-output.js";
 import { resolveJsonLd, resolveOpenGraphData } from "./builder-seo.js";
-import { buildAbsoluteSiteUrl, buildUrlPath } from "./builder-utils.js";
-import type { DoculaOptions } from "./options.js";
+import {
+	buildAbsoluteSiteUrl,
+	buildUrlPath,
+	toOutputPath,
+} from "./builder-utils.js";
 import {
 	type DoculaSiteFile,
 	type DoculaSiteFiles,
 	listFilesInDirectory,
 } from "./site-files.js";
-import type { DoculaChangelogEntry, DoculaData } from "./types.js";
+import type { DoculaRenderTemplate } from "./template-engine.js";
+import type {
+	DoculaChangelogEntry,
+	DoculaData,
+	DoculaOutputFile,
+	DoculaSiteOptions,
+} from "./types.js";
 
 const writrOptions: WritrOptions = {
 	throwOnEmitError: false,
@@ -22,7 +29,7 @@ const writrOptions: WritrOptions = {
 
 export function getChangelogEntries(
 	files: DoculaSiteFiles,
-	options: DoculaOptions,
+	options: DoculaSiteOptions,
 ): DoculaChangelogEntry[] {
 	const entries: DoculaChangelogEntry[] = [];
 	for (const [filePath, file] of listFilesInDirectory(files, "changelog")) {
@@ -59,7 +66,7 @@ export function getChangelogEntries(
 function parseChangelogEntry(
 	filePath: string,
 	file: DoculaSiteFile,
-	options: DoculaOptions,
+	options: DoculaSiteOptions,
 ): DoculaChangelogEntry {
 	const fileContent = file.content;
 	const writr = new Writr(fileContent, writrOptions);
@@ -280,7 +287,7 @@ export function generateChangelogPreview(
 export function convertReleaseToChangelogEntry(
 	// biome-ignore lint/suspicious/noExplicitAny: GitHub release object
 	release: Record<string, any>,
-	options: DoculaOptions,
+	options: DoculaSiteOptions,
 ): DoculaChangelogEntry {
 	const tagName = (release.tag_name as string) ?? "";
 	const slug = tagName.replace(/\./g, "-");
@@ -324,7 +331,7 @@ export function convertReleaseToChangelogEntry(
 export function getReleasesAsChangelogEntries(
 	// biome-ignore lint/suspicious/noExplicitAny: GitHub release objects
 	releases: any[],
-	options: DoculaOptions,
+	options: DoculaSiteOptions,
 ): DoculaChangelogEntry[] {
 	const entries: DoculaChangelogEntry[] = [];
 	for (const release of releases) {
@@ -339,8 +346,8 @@ export function getReleasesAsChangelogEntries(
 }
 
 export async function renderChangelogPage(
-	ecto: Ecto,
-	options: DoculaOptions,
+	renderTemplate: DoculaRenderTemplate,
+	options: DoculaSiteOptions,
 	data: DoculaData,
 ): Promise<DoculaOutputFile[]> {
 	if (!data.hasChangelog || !data.templates?.changelog) {
@@ -351,7 +358,7 @@ export async function renderChangelogPage(
 	const allEntries = data.changelogEntries ?? [];
 	const perPage = options.changelogPerPage;
 	const totalPages = Math.max(1, Math.ceil(allEntries.length / perPage));
-	const changelogTemplate = `${data.templatePath}/${data.templates.changelog}`;
+	const changelogTemplate = data.templates.changelog;
 
 	const promises = [];
 	for (let page = 1; page <= totalPages; page++) {
@@ -390,11 +397,7 @@ export async function renderChangelogPage(
 
 		promises.push(
 			(async (): Promise<DoculaOutputFile> => {
-				const content = await ecto.renderFromFile(
-					changelogTemplate,
-					paginationData,
-					data.templatePath,
-				);
+				const content = await renderTemplate(changelogTemplate, paginationData);
 				return { path: indexPath, content };
 			})(),
 		);
@@ -404,7 +407,7 @@ export async function renderChangelogPage(
 }
 
 export async function renderChangelogEntryPages(
-	ecto: Ecto,
+	renderTemplate: DoculaRenderTemplate,
 	data: DoculaData,
 ): Promise<DoculaOutputFile[]> {
 	if (
@@ -415,22 +418,18 @@ export async function renderChangelogEntryPages(
 		return [];
 	}
 
-	const entryTemplate = `${data.templatePath}/${data.templates.changelogEntry}`;
+	const entryTemplate = data.templates.changelogEntry;
 
 	const promises = data.changelogEntries.map(
 		async (entry): Promise<DoculaOutputFile> => {
 			const entryPagePath = `/${data.changelogPath}/${entry.slug}/`;
-			const entryContent = await ecto.renderFromFile(
-				entryTemplate,
-				{
-					...data,
-					...entry,
-					entries: data.changelogEntries,
-					...resolveOpenGraphData(data, entryPagePath, entry),
-					jsonLd: resolveJsonLd("changelog-entry", data, entryPagePath, entry),
-				},
-				data.templatePath,
-			);
+			const entryContent = await renderTemplate(entryTemplate, {
+				...data,
+				...entry,
+				entries: data.changelogEntries,
+				...resolveOpenGraphData(data, entryPagePath, entry),
+				jsonLd: resolveJsonLd("changelog-entry", data, entryPagePath, entry),
+			});
 
 			return {
 				path: toOutputPath(data.changelogPath, entry.slug, "index.html"),
@@ -453,7 +452,7 @@ export function renderChangelogFeedJson(data: DoculaData): DoculaOutputFile[] {
 
 export function renderChangelogLatestFeedJson(
 	data: DoculaData,
-	options: DoculaOptions,
+	options: DoculaSiteOptions,
 ): DoculaOutputFile[] {
 	const entries = data.changelogEntries;
 	if (!entries?.length) {

@@ -1,13 +1,13 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { Hashery } from "hashery";
+import type { DoculaConsole } from "./console.js";
+import type { DoculaOptions } from "./options.js";
 import {
 	isConfinedRegularFile,
 	isSafeCacheDirectory,
 	removeSymbolicLink,
-} from "./builder-utils.js";
-import type { DoculaConsole } from "./console.js";
-import type { DoculaOptions } from "./options.js";
+} from "./path-checks.js";
 import type { BuildManifest } from "./types.js";
 
 function canUseBuildCache(sitePath: string): boolean {

@@ -1,15 +1,18 @@
-import type { Ecto } from "ecto";
 import { Writr, type WritrOptions } from "writr";
 import { type ApiSpecData, parseOpenApiSpec } from "./api-parser.js";
-import { type DoculaOutputFile, toOutputPath } from "./builder-output.js";
 import { resolveJsonLd, resolveOpenGraphData } from "./builder-seo.js";
 import {
 	buildAbsoluteSiteUrl,
 	buildUrlPath,
 	isRemoteUrl,
+	toOutputPath,
 } from "./builder-utils.js";
-import { safeFetch } from "./safe-fetch.js";
-import type { DoculaData, DoculaOpenApiSpecEntry } from "./types.js";
+import type { DoculaRenderTemplate } from "./template-engine.js";
+import type {
+	DoculaData,
+	DoculaOpenApiSpecEntry,
+	DoculaOutputFile,
+} from "./types.js";
 
 const writrOptions: WritrOptions = {
 	throwOnEmitError: false,
@@ -54,25 +57,13 @@ export function resolveOpenApiSpecUrl(data: DoculaData): string | undefined {
 	return spec?.url ? resolveSpecUrl(data, spec) : undefined;
 }
 
-async function parseAndRenderSpec(
+function parseAndRenderSpec(
 	spec: DoculaOpenApiSpecEntry,
-): Promise<ApiSpecData | undefined> {
-	let apiSpec: ApiSpecData | undefined;
-	if (spec.file) {
-		apiSpec = parseOpenApiSpec(spec.file.content);
-		/* v8 ignore next 9 -- @preserve */
-	} else if (isRemoteUrl(spec.url)) {
-		try {
-			const response = await safeFetch(spec.url);
-			const specContent = await response.text();
-			apiSpec = parseOpenApiSpec(specContent);
-		} catch {
-			// If remote fetch fails (network error, SSRF block, timeout), render page without parsed spec
-		}
-	}
+): ApiSpecData | undefined {
+	const content = spec.file?.content ?? spec.remoteContent;
+	const apiSpec = content === undefined ? undefined : parseOpenApiSpec(content);
 
 	// Render Markdown descriptions to HTML
-	/* v8 ignore next -- @preserve */
 	if (apiSpec) {
 		apiSpec.info.description = new Writr(
 			apiSpec.info.description,
@@ -102,16 +93,11 @@ type RenderedApi = {
 };
 
 async function renderCombinedApi(
-	ecto: Ecto,
+	renderTemplate: DoculaRenderTemplate,
 	data: DoculaData,
+	specs: DoculaOpenApiSpecEntry[],
+	apiTemplate: string,
 ): Promise<RenderedApi> {
-	/* v8 ignore next 3 -- @preserve */
-	if (!data.templates?.api) {
-		throw new Error("No API template found");
-	}
-
-	const specs = data.openApiSpecs ?? [];
-
 	// Parse all specs and list the local swagger files
 	const specFiles: DoculaOutputFile[] = [];
 	const apiSpecs: Array<{
@@ -127,7 +113,7 @@ async function renderCombinedApi(
 			});
 		}
 
-		const apiSpec = await parseAndRenderSpec(spec);
+		const apiSpec = parseAndRenderSpec(spec);
 		apiSpecs.push({
 			specName: spec.name,
 			apiSpec,
@@ -135,29 +121,32 @@ async function renderCombinedApi(
 		});
 	}
 
-	const apiTemplate = `${data.templatePath}/${data.templates.api}`;
-	const content = await ecto.renderFromFile(
-		apiTemplate,
-		{
-			...data,
-			apiSpecs,
-			// Backward compat: set single apiSpec for single-spec sites
-			apiSpec: apiSpecs[0]?.apiSpec,
-			specUrl: apiSpecs[0]?.specUrl,
-			...resolveOpenGraphData(data, `/${data.apiPath}/`),
-			jsonLd: resolveJsonLd("api", data, `/${data.apiPath}/`),
-		},
-		data.templatePath,
-	);
+	const content = await renderTemplate(apiTemplate, {
+		...data,
+		apiSpecs,
+		// Backward compat: set single apiSpec for single-spec sites
+		apiSpec: apiSpecs[0]?.apiSpec,
+		specUrl: apiSpecs[0]?.specUrl,
+		...resolveOpenGraphData(data, `/${data.apiPath}/`),
+		jsonLd: resolveJsonLd("api", data, `/${data.apiPath}/`),
+	});
 	return { content, specFiles };
 }
 
-async function renderApi(ecto: Ecto, data: DoculaData): Promise<RenderedApi> {
+async function renderApi(
+	renderTemplate: DoculaRenderTemplate,
+	data: DoculaData,
+): Promise<RenderedApi> {
 	if (!data.openApiSpecs?.[0]?.url || !data.templates?.api) {
 		throw new Error("No API template or openApiUrl found");
 	}
 
-	return renderCombinedApi(ecto, data);
+	return renderCombinedApi(
+		renderTemplate,
+		data,
+		data.openApiSpecs,
+		data.templates.api,
+	);
 }
 
 /**
@@ -170,22 +159,15 @@ function toApiFiles(
 	return [...rendered.specFiles, { path: pagePath, content: rendered.content }];
 }
 
-export async function renderCombinedApiContent(
-	ecto: Ecto,
-	data: DoculaData,
-): Promise<string> {
-	return (await renderCombinedApi(ecto, data)).content;
-}
-
 export async function renderApiContent(
-	ecto: Ecto,
+	renderTemplate: DoculaRenderTemplate,
 	data: DoculaData,
 ): Promise<string> {
-	return (await renderApi(ecto, data)).content;
+	return (await renderApi(renderTemplate, data)).content;
 }
 
 export async function renderAllApiPages(
-	ecto: Ecto,
+	renderTemplate: DoculaRenderTemplate,
 	data: DoculaData,
 ): Promise<DoculaOutputFile[]> {
 	if (
@@ -197,13 +179,18 @@ export async function renderAllApiPages(
 	}
 
 	return toApiFiles(
-		await renderCombinedApi(ecto, data),
+		await renderCombinedApi(
+			renderTemplate,
+			data,
+			data.openApiSpecs,
+			data.templates.api,
+		),
 		toOutputPath(data.apiPath, "index.html"),
 	);
 }
 
 export async function renderApiPage(
-	ecto: Ecto,
+	renderTemplate: DoculaRenderTemplate,
 	data: DoculaData,
 ): Promise<DoculaOutputFile[]> {
 	if (!data.openApiSpecs?.[0]?.url || !data.templates?.api) {
@@ -211,14 +198,14 @@ export async function renderApiPage(
 	}
 
 	return toApiFiles(
-		await renderApi(ecto, data),
+		await renderApi(renderTemplate, data),
 		toOutputPath(data.apiPath, "index.html"),
 	);
 }
 
 export async function renderApiHomePage(
-	ecto: Ecto,
+	renderTemplate: DoculaRenderTemplate,
 	data: DoculaData,
 ): Promise<DoculaOutputFile[]> {
-	return toApiFiles(await renderApi(ecto, data), "index.html");
+	return toApiFiles(await renderApi(renderTemplate, data), "index.html");
 }

@@ -1,10 +1,12 @@
 import { Writr, type WritrOptions } from "writr";
 import { resolveOpenApiSpecUrl, resolveSpecUrl } from "./builder-api.js";
-import type { DoculaOutputFile } from "./builder-output.js";
 import { buildAbsoluteSiteUrl, normalizePathForUrl } from "./builder-utils.js";
-import type { DoculaConsole } from "./console.js";
-import type { DoculaOptions } from "./options.js";
-import type { DoculaData } from "./types.js";
+import type {
+	DoculaData,
+	DoculaLogger,
+	DoculaOutputFile,
+	DoculaSiteOptions,
+} from "./types.js";
 
 const writrOptions: WritrOptions = {
 	throwOnEmitError: false,
@@ -12,8 +14,8 @@ const writrOptions: WritrOptions = {
 };
 
 export async function renderLlmsFiles(
-	options: DoculaOptions,
-	console: DoculaConsole,
+	options: DoculaSiteOptions,
+	logger: DoculaLogger,
 	data: DoculaData,
 ): Promise<DoculaOutputFile[]> {
 	if (!options.enableLlmsTxt) {
@@ -21,11 +23,11 @@ export async function renderLlmsFiles(
 	}
 
 	const llmsContent = data.llmsTxtOverride ?? generateLlmsIndexContent(data);
-	console.fileBuilt("llms.txt");
+	logger.fileBuilt("llms.txt");
 
 	const llmsFullContent =
 		data.llmsFullTxtOverride ?? (await generateLlmsFullContent(data));
-	console.fileBuilt("llms-full.txt");
+	logger.fileBuilt("llms-full.txt");
 
 	return [
 		{ path: "llms.txt", content: llmsContent },

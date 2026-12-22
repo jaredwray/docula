@@ -1,6 +1,4 @@
-import type { DoculaOutputFile } from "./builder-output.js";
-import type { DoculaConsole } from "./console.js";
-import type { DoculaData } from "./types.js";
+import type { DoculaData, DoculaLogger, DoculaOutputFile } from "./types.js";
 
 /**
  * Name of the JSON search index written to the output root. The client-side
@@ -214,17 +212,17 @@ export function generateSearchRecords(data: DoculaData): SearchRecord[] {
  * file goes to the output root and the client-side search reads it.
  */
 export function renderSearchIndex(
-	console: DoculaConsole,
+	logger: DoculaLogger,
 	data: DoculaData,
 ): DoculaOutputFile[] {
 	if (!data.enableSearch) {
 		return [];
 	}
 
-	console.step("Building search index...");
+	logger.step("Building search index...");
 
 	const records = generateSearchRecords(data);
-	console.fileBuilt(SEARCH_INDEX_FILENAME);
+	logger.fileBuilt(SEARCH_INDEX_FILENAME);
 
 	return [
 		{ path: SEARCH_INDEX_FILENAME, content: JSON.stringify({ records }) },

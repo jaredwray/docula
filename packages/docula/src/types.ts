@@ -1,6 +1,100 @@
 import type { ApiSpecData } from "./api-parser.js";
-import type { GithubData } from "./github.js";
-import type { DoculaOpenGraph } from "./options.js";
+
+export type DoculaCookieAuth = {
+	loginUrl: string;
+	logoutUrl?: string;
+	authCheckUrl?: string;
+	authCheckMethod?: string;
+	authCheckUserPath?: string;
+};
+
+export type DoculaHeaderLink = {
+	label: string;
+	url: string;
+	icon?: string;
+};
+
+export type DoculaOpenGraph = {
+	title?: string;
+	description?: string;
+	image?: string;
+	url?: string;
+	type?: string;
+	siteName?: string;
+	twitterCard?: string;
+};
+
+export type GithubData = {
+	releases: Record<string, unknown>;
+	contributors: Record<string, unknown>;
+};
+
+/**
+ * The options that the render code reads. `DoculaOptions` in `options.ts` has
+ * these options and the options of the CLI.
+ */
+export type DoculaSiteOptions = {
+	siteUrl: string;
+	siteTitle: string;
+	siteDescription: string;
+	sitePath: string;
+	output: string;
+	githubPath: string;
+	sections?: DoculaSection[];
+	themeMode?: "light" | "dark";
+	cookieAuth?: DoculaCookieAuth;
+	headerLinks?: DoculaHeaderLink[];
+	googleTagManager?: string;
+	googleTagManagerAuth?: string;
+	googleTagManagerEnv?: string;
+	enableLlmsTxt: boolean;
+	enableReleaseChangelog: boolean;
+	enableSearch: boolean;
+	changelogPerPage: number;
+	homeUrl?: string;
+	baseUrl: string;
+	docsPath: string;
+	apiPath: string;
+	changelogPath: string;
+	editPageUrl?: string;
+	openGraph?: DoculaOpenGraph;
+};
+
+/**
+ * The messages that the render code sends. `DoculaConsole` has these methods.
+ */
+export type DoculaLogger = {
+	step(message: string): void;
+	fileBuilt(filePath: string): void;
+	error(message: string): void;
+};
+
+/**
+ * A file that a build copies as it is.
+ *
+ * `path` is relative to the output directory. `source` is relative to the
+ * site folder, or to the template folder when `root` is "template". Each path
+ * uses "/" as the separator.
+ */
+export type DoculaOutputCopy = {
+	path: string;
+	source: string;
+	root?: "template";
+	/**
+	 * True when the file did not change after the last build. The writer then
+	 * keeps the file that is in the output directory.
+	 */
+	unchanged?: boolean;
+};
+
+/**
+ * A file that a build puts in the output directory.
+ *
+ * `path` is relative to the output directory and uses "/" as the separator.
+ * A file has `content` when the build rendered its text.
+ */
+export type DoculaOutputFile =
+	{ path: string; content: string } | DoculaOutputCopy;
 
 /**
  * A local OpenAPI spec file of the site.
@@ -19,6 +113,8 @@ export type DoculaOpenApiSpecEntry = {
 	apiSpec?: ApiSpecData;
 	/** The local spec file that `url` names. The build sets this field. */
 	file?: DoculaOpenApiSpecFile;
+	/** The text of a remote spec. The build sets this field. */
+	remoteContent?: string;
 };
 
 export type DoculaChangelogEntry = {
@@ -77,18 +173,8 @@ export type DoculaData = {
 		ogDescription?: string;
 	};
 	themeMode?: string;
-	cookieAuth?: {
-		loginUrl: string;
-		logoutUrl?: string;
-		authCheckUrl?: string;
-		authCheckMethod?: string;
-		authCheckUserPath?: string;
-	};
-	headerLinks?: Array<{
-		label: string;
-		url: string;
-		icon?: string;
-	}>;
+	cookieAuth?: DoculaCookieAuth;
+	headerLinks?: DoculaHeaderLink[];
 	googleTagManager?: string;
 	isGtag?: boolean;
 	googleTagManagerParams?: string;

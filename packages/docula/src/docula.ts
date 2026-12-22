@@ -6,7 +6,6 @@ import { pathToFileURL } from "node:url";
 import updateNotifier from "update-notifier";
 import doculaPkg from "../package.json" with { type: "json" };
 import { DoculaBuilder } from "./builder.js";
-import { isConfinedDirectory, isPathWithinBasePath } from "./builder-utils.js";
 import { DoculaConsole } from "./console.js";
 import {
 	doculaconfigmjs,
@@ -15,6 +14,7 @@ import {
 	logopng,
 } from "./init.js";
 import { DoculaOptions } from "./options.js";
+import { isConfinedDirectory, isPathWithinBasePath } from "./path-checks.js";
 import { createStaticHandler } from "./static-server.js";
 import { isSEA, resolveTemplatePath } from "./template-resolver.js";
 
@@ -649,8 +649,7 @@ export { DoculaConsole } from "./console.js";
 export type {
 	DoculaAIOptions,
 	DoculaCacheOptions,
-	DoculaCookieAuth,
-	DoculaHeaderLink,
 	DoculaOpenApiSpec,
 } from "./options.js";
 export { DoculaOptions } from "./options.js";
+export type { DoculaCookieAuth, DoculaHeaderLink } from "./types.js";

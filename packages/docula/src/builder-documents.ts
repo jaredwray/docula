@@ -1,11 +1,15 @@
 import { Writr, type WritrOptions } from "writr";
-import type { DoculaOptions } from "./options.js";
 import {
 	type DoculaSiteFile,
 	type DoculaSiteFiles,
 	listFilesInDirectory,
 } from "./site-files.js";
-import type { DoculaData, DoculaDocument, DoculaSection } from "./types.js";
+import type {
+	DoculaData,
+	DoculaDocument,
+	DoculaSection,
+	DoculaSiteOptions,
+} from "./types.js";
 
 const writrOptions: WritrOptions = {
 	throwOnEmitError: false,
@@ -15,7 +19,7 @@ const writrOptions: WritrOptions = {
 function parseDocumentData(
 	filePath: string,
 	file: DoculaSiteFile,
-	options: DoculaOptions,
+	options: DoculaSiteOptions,
 ): DoculaDocument {
 	const documentContent = file.content;
 	const writr = new Writr(documentContent, writrOptions);
@@ -85,7 +89,7 @@ function parseDocumentData(
 export function getDocuments(
 	files: DoculaSiteFiles,
 	doculaData: DoculaData,
-	options: DoculaOptions,
+	options: DoculaSiteOptions,
 ): DoculaDocument[] {
 	// Get top level documents
 	let documents = getDocumentInDirectory(files, "docs", options);
@@ -109,7 +113,7 @@ export function getDocuments(
 function getDocumentInDirectory(
 	files: DoculaSiteFiles,
 	directory: string,
-	options: DoculaOptions,
+	options: DoculaSiteOptions,
 ): DoculaDocument[] {
 	const documents: DoculaDocument[] = [];
 	for (const [filePath, file] of listFilesInDirectory(files, directory)) {
@@ -126,7 +130,7 @@ function getDocumentInDirectory(
 
 export function getSections(
 	files: DoculaSiteFiles,
-	doculaOptions: DoculaOptions,
+	doculaOptions: DoculaSiteOptions,
 ): DoculaSection[] {
 	// A section is a folder in `docs` that has one document or more.
 	const sectionPaths = new Set<string>();
@@ -168,7 +172,7 @@ export function toDocsRelativePath(documentPath: string): string {
 
 export function mergeSectionWithOptions(
 	section: DoculaSection,
-	options: DoculaOptions,
+	options: DoculaSiteOptions,
 ): DoculaSection {
 	if (options.sections) {
 		const sectionOptions = options.sections.find(

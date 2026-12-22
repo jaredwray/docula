@@ -6,18 +6,18 @@ import {
 	hashFile,
 	listFilesRecursive,
 } from "./builder-cache.js";
-import { type DoculaOutputCopy, toOutputPath } from "./builder-output.js";
+import { toOutputPath } from "./builder-utils.js";
+import type { DoculaConsole } from "./console.js";
+import type { DoculaOptions } from "./options.js";
 import {
 	isConfinedDirectory,
 	isConfinedRegularFile,
 	isPathWithinBasePath,
 	isSafeCacheDirectory,
 	toPosixPath,
-} from "./builder-utils.js";
-import type { DoculaConsole } from "./console.js";
-import type { DoculaOptions } from "./options.js";
+} from "./path-checks.js";
 import { findSwaggerFiles } from "./site-loader.js";
-import type { DoculaData } from "./types.js";
+import type { DoculaData, DoculaOutputCopy } from "./types.js";
 
 function copyDirectory(source: string, target: string): void {
 	const files = fs.readdirSync(source);

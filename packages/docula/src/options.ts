@@ -1,7 +1,13 @@
 import path from "node:path";
 import process from "node:process";
 import { hasUnsafePathSegment } from "./builder-utils.js";
-import type { DoculaSection } from "./types.js";
+import type {
+	DoculaCookieAuth,
+	DoculaHeaderLink,
+	DoculaOpenGraph,
+	DoculaSection,
+	DoculaSiteOptions,
+} from "./types.js";
 
 function trimSlashes(value: string): string {
 	let start = 0;
@@ -29,34 +35,10 @@ function trimTrailingSlashes(value: string): string {
 	return value.slice(0, end);
 }
 
-export type DoculaCookieAuth = {
-	loginUrl: string;
-	logoutUrl?: string;
-	authCheckUrl?: string;
-	authCheckMethod?: string;
-	authCheckUserPath?: string;
-};
-
-export type DoculaHeaderLink = {
-	label: string;
-	url: string;
-	icon?: string;
-};
-
 export type DoculaOpenApiSpec = {
 	name: string;
 	url: string;
 	order?: number;
-};
-
-export type DoculaOpenGraph = {
-	title?: string;
-	description?: string;
-	image?: string;
-	url?: string;
-	type?: string;
-	siteName?: string;
-	twitterCard?: string;
 };
 
 export type DoculaCacheOptions = {
@@ -71,7 +53,7 @@ export type DoculaAIOptions = {
 	apiKey?: string;
 };
 
-export class DoculaOptions {
+export class DoculaOptions implements DoculaSiteOptions {
 	/**
 	 * Name of the built-in template to use (e.g., "modern", "classic")
 	 */

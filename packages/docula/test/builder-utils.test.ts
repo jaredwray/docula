@@ -2,23 +2,25 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
-	assertInsideOutput,
-	assertSafeOutputRoot,
 	buildAbsoluteSiteUrl,
 	buildGtmEnvironmentParams,
 	buildUrlPath,
 	escapeXml,
 	hasUnsafePathSegment,
+	isRemoteUrl,
+	normalizePathForUrl,
+	summarizeMarkdown,
+} from "../src/builder-utils.js";
+import {
+	assertInsideOutput,
+	assertSafeOutputRoot,
 	isConfinedDirectory,
 	isConfinedRegularFile,
 	isPathWithinBasePath,
-	isRemoteUrl,
 	isSafeCacheDirectory,
-	normalizePathForUrl,
 	removeSymbolicLink,
-	summarizeMarkdown,
 	toPosixPath,
-} from "../src/builder-utils.js";
+} from "../src/path-checks.js";
 import { makeTempDir } from "./test-helpers.js";
 
 describe("builder-utils", () => {
