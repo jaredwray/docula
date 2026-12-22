@@ -572,6 +572,52 @@ describe("DoculaBuilder - API", () => {
 			expect(options.openApiUrl).toBeUndefined();
 		});
 
+		it.each([
+			{ source: "a detected spec", folder: "api", openApiUrl: undefined },
+			{
+				source: "a configured spec in the api folder",
+				folder: "api",
+				openApiUrl: [{ name: "Petstore", url: "petstore/swagger.json" }],
+			},
+			{
+				source: "a configured spec in the folder that apiPath names",
+				folder: "reference",
+				openApiUrl: [{ name: "Petstore", url: "petstore/swagger.json" }],
+			},
+		])(
+			"should publish $source with a baseUrl and a custom apiPath",
+			async ({ folder, openApiUrl }) => {
+				const sitePath = cloneFixture("test/fixtures/multi-api-site");
+				if (folder !== "api") {
+					fs.renameSync(`${sitePath}/api`, `${sitePath}/${folder}`);
+				}
+				const spec = fs.readFileSync(
+					`${sitePath}/${folder}/petstore/swagger.json`,
+					"utf8",
+				);
+				const [operationPath] = Object.keys(JSON.parse(spec).paths);
+				const options = Object.assign(new DoculaOptions(), {
+					quiet: true,
+					sitePath,
+					output: makeTempDir("custom-api-path"),
+					siteUrl: "https://example.com",
+					baseUrl: "/base",
+					apiPath: "reference",
+					openApiUrl,
+				});
+
+				await new DoculaBuilder(options).build();
+
+				const read = (file: string) =>
+					fs.readFileSync(`${options.output}/${file}`, "utf8");
+				expect(read("reference/petstore/swagger.json")).toBe(spec);
+				expect(read("reference/index.html")).toContain(operationPath);
+				expect(read("llms-full.txt")).toContain(
+					"https://example.com/base/reference/petstore/swagger.json",
+				);
+			},
+		);
+
 		it("should copy swagger.json to each spec output directory", async () => {
 			const tempSitePath = cloneFixture(
 				"test/fixtures/multi-api-site",

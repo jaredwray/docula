@@ -384,48 +384,56 @@ export class DoculaBuilder {
 
 	/**
 	 * Give the OpenAPI specs of the site, sorted by `order`. Each spec with a
-	 * local file has the text of the file.
+	 * local file has the text of the file. The `url` of a local spec does not
+	 * include `baseUrl`.
 	 */
 	private loadOpenApiSpecs(): DoculaOpenApiSpecEntry[] {
-		const { apiPath, baseUrl, openApiUrl, sitePath } = this.options;
+		const { apiPath, openApiUrl, sitePath } = this.options;
 		let specs: DoculaOpenApiSpecEntry[];
 		if (Array.isArray(openApiUrl)) {
-			specs = openApiUrl.map((spec) => ({
-				name: spec.name,
-				url: isRemoteUrl(spec.url) ? spec.url : buildUrlPath(apiPath, spec.url),
-				...(typeof spec.order === "number" && { order: spec.order }),
-			}));
+			specs = openApiUrl.map((spec) => {
+				const order = typeof spec.order === "number" && { order: spec.order };
+				if (isRemoteUrl(spec.url)) {
+					return { name: spec.name, url: spec.url, ...order };
+				}
+
+				// The file is in the `api` folder. A site can also have it in the
+				// folder that `apiPath` names, and that folder has priority.
+				const url = buildUrlPath(apiPath, spec.url);
+				const file =
+					loadOpenApiSpecFile(sitePath, url) ??
+					loadOpenApiSpecFile(sitePath, `api/${spec.url}`);
+				return { name: spec.name, url, file, ...order };
+			});
 		} else if (typeof openApiUrl === "string") {
-			specs = [{ name: "API Reference", url: openApiUrl }];
+			specs = [
+				{
+					name: "API Reference",
+					url: openApiUrl,
+					file: loadOpenApiSpecFile(sitePath, openApiUrl),
+				},
+			];
 		} else {
 			// Detect api/swagger.json and api/*/swagger.json
-			specs = findSwaggerFiles(sitePath).map((file) => {
-				const folders = file.split("/").slice(1, -1);
+			specs = findSwaggerFiles(sitePath).map((source) => {
+				const folders = source.split("/").slice(1, -1);
 				return {
 					name:
 						folders[0]
 							?.replace(/[-_]/g, " ")
 							.replace(/\b\w/g, (c) => c.toUpperCase()) ?? "API Reference",
-					url: buildUrlPath(baseUrl, apiPath, ...folders, "swagger.json"),
+					url: buildUrlPath(apiPath, ...folders, "swagger.json"),
+					file: loadOpenApiSpecFile(sitePath, source),
 				};
 			});
 		}
 
 		// Sort specs by order (ascending, undefined last)
-		specs.sort(
+		return specs.sort(
 			(a, b) =>
 				(a.order ?? Number.MAX_SAFE_INTEGER) -
 				(b.order ?? Number.MAX_SAFE_INTEGER),
 		);
-
-		for (const spec of specs) {
-			const file = loadOpenApiSpecFile(sitePath, spec.url);
-			if (file) {
-				spec.file = file;
-			}
-		}
-
-		return specs;
 	}
 
 	/**
