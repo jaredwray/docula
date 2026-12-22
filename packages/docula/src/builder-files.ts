@@ -6,18 +6,20 @@ import {
 	hashFile,
 	listFilesRecursive,
 } from "./builder-cache.js";
+import { type DoculaOutputCopy, toOutputPath } from "./builder-output.js";
 import {
-	assertInsideOutput,
 	isConfinedDirectory,
 	isConfinedRegularFile,
 	isPathWithinBasePath,
 	isSafeCacheDirectory,
+	toPosixPath,
 } from "./builder-utils.js";
 import type { DoculaConsole } from "./console.js";
 import type { DoculaOptions } from "./options.js";
+import { findSwaggerFiles } from "./site-loader.js";
 import type { DoculaData } from "./types.js";
 
-export function copyDirectory(source: string, target: string): void {
+function copyDirectory(source: string, target: string): void {
 	const files = fs.readdirSync(source);
 
 	for (const file of files) {
@@ -47,152 +49,221 @@ export function copyDirectory(source: string, target: string): void {
 	}
 }
 
-export function copyPublicFolder(
-	console: DoculaConsole,
+/**
+ * The assets that a build copies, with the console lines that report them.
+ */
+export type DoculaAssetGroup = {
+	files: DoculaOutputCopy[];
+	/** The step line that the console shows before the group. */
+	step?: string;
+	/** True when the console shows a line for each file that the build copied. */
+	reportFiles?: boolean;
+	/** The folder name that the console shows in one line for the group. */
+	reportFolder?: string;
+};
+
+/**
+ * List each asset that the build copies to the output directory. The function
+ * reads the site folder and the template folder. It puts the hash of each
+ * asset in `currentAssets`.
+ */
+export function listAssets(
 	hash: Hashery,
-	sitePath: string,
-	output: string,
-	previousAssets: Record<string, string>,
-	currentAssets: Record<string, string>,
-): void {
-	const publicPath = `${sitePath}/public`;
-
-	if (!fs.existsSync(publicPath)) {
-		return;
-	}
-
-	if (!isConfinedDirectory(publicPath, sitePath)) {
-		try {
-			if (fs.lstatSync(publicPath).isSymbolicLink()) {
-				console.warn(`Skip the symbolic link at ${publicPath}`);
-			}
-		} catch {
-			// A missing public path needs no warning.
-		}
-		return;
-	}
-
-	console.step("Copying public folder...");
-
-	const resolvedOutput = path.resolve(output);
-	copyPublicDirectory(
-		console,
-		hash,
-		publicPath,
-		output,
-		publicPath,
-		resolvedOutput,
-		previousAssets,
-		currentAssets,
-	);
-}
-
-export function copyPublicDirectory(
-	console: DoculaConsole,
-	hash: Hashery,
-	source: string,
-	target: string,
-	basePath: string,
-	output: string,
-	previousAssets: Record<string, string>,
-	currentAssets: Record<string, string>,
-): void {
-	const files = fs.readdirSync(source);
-
-	for (const file of files) {
-		const sourcePath = `${source}/${file}`;
-		const targetPath = `${target}/${file}`;
-		const relativePath = sourcePath.replace(`${basePath}/`, "");
-
-		// Skip if source path is inside or equals the output path to prevent recursive copying
-		const resolvedSourcePath = path.resolve(sourcePath);
-		if (
-			resolvedSourcePath === output ||
-			resolvedSourcePath.startsWith(`${output}${path.sep}`)
-		) {
-			continue;
-		}
-
-		const stat = fs.lstatSync(sourcePath);
-
-		// Skip symbolic links to prevent copying sensitive files
-		/* v8 ignore next 3 -- @preserve */
-		if (stat.isSymbolicLink()) {
-			continue;
-		}
-
-		if (stat.isDirectory()) {
-			assertInsideOutput(output, targetPath);
-			fs.mkdirSync(targetPath, { recursive: true });
-			copyPublicDirectory(
-				console,
-				hash,
-				sourcePath,
-				targetPath,
-				basePath,
-				output,
-				previousAssets,
-				currentAssets,
-			);
-		} else {
-			const assetKey = `public/${relativePath}`;
-			const fileHash = hashFile(hash, sourcePath);
-			currentAssets[assetKey] = fileHash;
-
-			// Skip copy if file hasn't changed
-			if (previousAssets[assetKey] === fileHash && fs.existsSync(targetPath)) {
-				continue;
-			}
-
-			assertInsideOutput(output, targetPath);
-			fs.mkdirSync(target, { recursive: true });
-			fs.copyFileSync(sourcePath, targetPath);
-			console.fileCopied(relativePath);
-		}
-	}
-}
-
-export function copyDocumentSiblingAssets(
 	options: DoculaOptions,
 	data: DoculaData,
-): void {
-	/* v8 ignore next 4 -- @preserve */
-	if (!data.documents) {
-		return;
+	previousAssets: Record<string, string>,
+	currentAssets: Record<string, string>,
+): DoculaAssetGroup[] {
+	const { sitePath, templatePath } = data;
+
+	// Record the hash of an asset, and tell if it is the hash of the last build
+	const hashAsset = (key: string, filePath: string): boolean => {
+		currentAssets[key] = hashFile(hash, filePath);
+		return previousAssets[key] === currentAssets[key];
+	};
+
+	const listNamedAsset = (name: string, outputPath: string) => {
+		const filePath = `${sitePath}/${name}`;
+		if (!isConfinedRegularFile(filePath, sitePath)) {
+			return [];
+		}
+
+		return [
+			{ path: outputPath, source: name, unchanged: hashAsset(name, filePath) },
+		];
+	};
+
+	const listTemplateFolder = (folder: string): DoculaAssetGroup[] => {
+		/* v8 ignore next 3 -- @preserve */
+		if (!fs.existsSync(`${templatePath}/${folder}`)) {
+			return [];
+		}
+
+		return [
+			{
+				files: listTemplateFiles(templatePath, folder).map((file) => ({
+					path: file,
+					source: file,
+					root: "template",
+					unchanged: hashAsset(file, `${templatePath}/${file}`),
+				})),
+				reportFolder: `${folder}/`,
+			},
+		];
+	};
+
+	const groups: DoculaAssetGroup[] = [
+		{
+			files: [
+				"favicon.ico",
+				"logo.svg",
+				"logo.png",
+				"logo_horizontal.png",
+			].flatMap((name) => listNamedAsset(name, name)),
+			reportFiles: true,
+		},
+		...listTemplateFolder("css"),
+		...listTemplateFolder("js"),
+		{
+			files: listNamedAsset("variables.css", "css/variables.css"),
+			reportFiles: true,
+		},
+	];
+
+	// The API page copies the spec files, so this code only records the hashes
+	for (const file of findSwaggerFiles(sitePath)) {
+		if (isConfinedRegularFile(`${sitePath}/${file}`, sitePath)) {
+			hashAsset(file, `${sitePath}/${file}`);
+		}
 	}
 
-	for (const document of data.documents) {
-		const sourceDir = path.dirname(`${data.sitePath}/${document.documentPath}`);
-		if (
-			!isPathWithinBasePath(
-				path.resolve(sourceDir),
-				path.resolve(data.sitePath),
-			)
-		) {
+	if (isConfinedDirectory(`${sitePath}/public`, sitePath)) {
+		groups.push({
+			step: "Copying public folder...",
+			files: listPublicFiles(sitePath, "public", data.output).map((file) => ({
+				path: file.slice("public/".length),
+				source: file,
+				unchanged: hashAsset(file, `${sitePath}/${file}`),
+			})),
+			reportFiles: true,
+		});
+	}
+
+	groups.push({
+		files: [
+			...listChangelogAssets(options, data),
+			...listDocumentAssets(options, data),
+		],
+	});
+
+	return groups;
+}
+
+/**
+ * List the files in a template folder. Each path is relative to the template
+ * folder.
+ */
+function listTemplateFiles(templatePath: string, folder: string): string[] {
+	const results: string[] = [];
+	for (const name of fs.readdirSync(`${templatePath}/${folder}`)) {
+		/* v8 ignore next -- @preserve */
+		if (name.startsWith(".")) {
 			continue;
 		}
 
-		const outputDir = `${data.output}${path.dirname(document.urlPath)}`;
-		assertInsideOutput(data.output, outputDir);
-		const availableAssets = listContentAssets(options, sourceDir);
+		const file = `${folder}/${name}`;
+		const stat = fs.lstatSync(`${templatePath}/${file}`);
+		if (stat.isDirectory()) {
+			results.push(...listTemplateFiles(templatePath, file));
+		} else if (stat.isFile()) {
+			results.push(file);
+		}
+	}
 
-		for (const assetRelPath of availableAssets) {
-			if (document.markdown.includes(assetRelPath)) {
-				const source = path.join(sourceDir, assetRelPath);
-				if (!isConfinedRegularFile(source, data.sitePath)) {
-					continue;
-				}
+	return results;
+}
 
-				const target = path.join(outputDir, assetRelPath);
-				assertInsideOutput(data.output, target);
-				fs.mkdirSync(path.dirname(target), { recursive: true });
-				fs.copyFileSync(source, target);
+/**
+ * List the files in the public folder. Each path is relative to the site
+ * folder. The list does not have the output directory, because a build must
+ * not copy its own output.
+ */
+function listPublicFiles(
+	sitePath: string,
+	folder: string,
+	output: string,
+): string[] {
+	const results: string[] = [];
+	for (const name of fs.readdirSync(`${sitePath}/${folder}`)) {
+		const file = `${folder}/${name}`;
+		if (isPathWithinBasePath(`${sitePath}/${file}`, output)) {
+			continue;
+		}
+
+		const stat = fs.lstatSync(`${sitePath}/${file}`);
+		if (stat.isDirectory()) {
+			results.push(...listPublicFiles(sitePath, file, output));
+		} else if (stat.isFile()) {
+			results.push(file);
+		}
+	}
+
+	return results;
+}
+
+function listChangelogAssets(
+	options: DoculaOptions,
+	data: DoculaData,
+): DoculaOutputCopy[] {
+	const changelogPath = `${data.sitePath}/changelog`;
+	if (!isConfinedDirectory(changelogPath, data.sitePath)) {
+		return [];
+	}
+
+	return listContentAssets(options, changelogPath).map((asset) => ({
+		path: toOutputPath(data.changelogPath, toPosixPath(asset)),
+		source: `changelog/${toPosixPath(asset)}`,
+	}));
+}
+
+/**
+ * List the assets that each document names. The build copies an asset next to
+ * the page of the document, so a relative path in the Markdown stays correct.
+ */
+function listDocumentAssets(
+	options: DoculaOptions,
+	data: DoculaData,
+): DoculaOutputCopy[] {
+	const results: DoculaOutputCopy[] = [];
+
+	/* v8 ignore next -- @preserve */
+	for (const document of data.documents ?? []) {
+		const sourceDir = path.posix.dirname(document.documentPath);
+		const sourcePath = `${data.sitePath}/${sourceDir}`;
+		if (!isPathWithinBasePath(sourcePath, data.sitePath)) {
+			continue;
+		}
+
+		for (const asset of listContentAssets(options, sourcePath)) {
+			if (
+				document.markdown.includes(asset) &&
+				isConfinedRegularFile(`${sourcePath}/${asset}`, data.sitePath)
+			) {
+				results.push({
+					path: toOutputPath(
+						path.posix.dirname(document.urlPath),
+						toPosixPath(asset),
+					),
+					source: `${sourceDir}/${toPosixPath(asset)}`,
+				});
 			}
 		}
 	}
+
+	return results;
 }
 
-export function listContentAssets(
+function listContentAssets(
 	options: DoculaOptions,
 	sourcePath: string,
 	basePath?: string,
@@ -239,107 +310,6 @@ export function listContentAssets(
 	}
 
 	return results;
-}
-
-export function copyDirectoryWithHashing(
-	hash: Hashery,
-	source: string,
-	target: string,
-	prefix: string,
-	previousAssets: Record<string, string>,
-	currentAssets: Record<string, string>,
-	output: string,
-): void {
-	/* v8 ignore next 3 -- @preserve */
-	if (!fs.existsSync(source)) {
-		return;
-	}
-
-	const files = fs.readdirSync(source);
-	for (const file of files) {
-		/* v8 ignore next -- @preserve */
-		if (file.startsWith(".")) {
-			continue;
-		}
-
-		const sourcePath = `${source}/${file}`;
-		const targetPath = `${target}/${file}`;
-		/* v8 ignore next -- @preserve */
-		const assetKey = prefix ? `${prefix}/${file}` : file;
-		const stat = fs.lstatSync(sourcePath);
-
-		/* v8 ignore next 3 -- @preserve */
-		if (stat.isSymbolicLink()) {
-			continue;
-		}
-
-		if (stat.isDirectory()) {
-			assertInsideOutput(output, targetPath);
-			copyDirectoryWithHashing(
-				hash,
-				sourcePath,
-				targetPath,
-				assetKey,
-				previousAssets,
-				currentAssets,
-				output,
-			);
-		} else {
-			const fileHash = hashFile(hash, sourcePath);
-			currentAssets[assetKey] = fileHash;
-			if (previousAssets[assetKey] === fileHash && fs.existsSync(targetPath)) {
-				continue;
-			}
-
-			assertInsideOutput(output, targetPath);
-			fs.mkdirSync(target, { recursive: true });
-			fs.copyFileSync(sourcePath, targetPath);
-		}
-	}
-}
-
-export function copyContentAssets(
-	options: DoculaOptions,
-	sourcePath: string,
-	targetPath: string,
-): void {
-	if (!fs.existsSync(sourcePath)) {
-		return;
-	}
-
-	if (!isConfinedDirectory(sourcePath, options.sitePath)) {
-		return;
-	}
-
-	const files = fs.readdirSync(sourcePath);
-
-	for (const file of files) {
-		/* v8 ignore next -- @preserve */
-		if (file.startsWith(".")) {
-			continue;
-		}
-
-		const source = `${sourcePath}/${file}`;
-		const target = `${targetPath}/${file}`;
-		const stat = fs.lstatSync(source);
-
-		// Skip symbolic links to prevent copying sensitive files
-		/* v8 ignore next 3 -- @preserve */
-		if (stat.isSymbolicLink()) {
-			continue;
-		}
-
-		if (stat.isDirectory()) {
-			copyContentAssets(options, source, target);
-		} else {
-			const ext = path.extname(file).toLowerCase();
-			if (options.allowedAssets.includes(ext)) {
-				assertInsideOutput(options.output, target);
-				fs.mkdirSync(targetPath, { recursive: true });
-				fs.copyFileSync(source, target);
-			}
-		}
-	}
 }
 
 export function mergeTemplateOverrides(

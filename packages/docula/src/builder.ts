@@ -21,7 +21,6 @@ import {
 import {
 	ensureCacheInGitignore,
 	hasAssetsChanged,
-	hashAssetAndCheckSkip,
 	hashFile,
 	hashOptions,
 	hashSourceFiles,
@@ -48,10 +47,8 @@ import {
 	toDocsRelativePath,
 } from "./builder-documents.js";
 import {
-	copyContentAssets,
-	copyDirectoryWithHashing,
-	copyDocumentSiblingAssets,
-	copyPublicFolder,
+	type DoculaAssetGroup,
+	listAssets,
 	mergeTemplateOverrides,
 } from "./builder-files.js";
 import { renderLlmsFiles } from "./builder-llm.js";
@@ -69,7 +66,6 @@ import {
 	renderSiteMapPage,
 } from "./builder-seo.js";
 import {
-	assertInsideOutput,
 	assertSafeOutputRoot,
 	buildGtmEnvironmentParams,
 	buildUrlPath,
@@ -86,13 +82,19 @@ import {
 } from "./github.js";
 import { DoculaOptions } from "./options.js";
 import type { DoculaSiteFiles } from "./site-files.js";
-import { loadOpenApiSpecFile, loadSiteFiles } from "./site-loader.js";
+import {
+	findFaviconFile,
+	findSwaggerFiles,
+	loadOpenApiSpecFile,
+	loadSiteFiles,
+} from "./site-loader.js";
 import { resolveTemplatePath } from "./template-resolver.js";
 import type {
 	BuildManifest,
 	DoculaChangelogEntry,
 	DoculaData,
 	DoculaDocument,
+	DoculaOpenApiSpecEntry,
 	DoculaSection,
 	DoculaTemplates,
 } from "./types.js";
@@ -115,6 +117,24 @@ const writrOptions: WritrOptions = {
 export type DoculaBuilderOptions = {
 	console?: DoculaConsole;
 } & DoculaOptions;
+
+/**
+ * The result of a build: the site data, and each file of the site in the
+ * sequence that the build writes them.
+ */
+export type DoculaBuild = {
+	data: DoculaData;
+	files: DoculaOutputFile[];
+};
+
+/**
+ * The result of the load step.
+ */
+type DoculaSite = {
+	data: DoculaData;
+	assets: DoculaAssetGroup[];
+	manifest: BuildManifest;
+};
 
 export class DoculaBuilder {
 	private readonly _options: DoculaOptions = new DoculaOptions();
@@ -157,13 +177,38 @@ export class DoculaBuilder {
 		return this._options;
 	}
 
-	public async build(): Promise<void> {
+	/**
+	 * Load the site, render it, and write it to the output directory. The
+	 * result is `undefined` when nothing changed after the last build.
+	 */
+	public async build(): Promise<DoculaBuild | undefined> {
 		const startTime = Date.now();
 
 		// Validate the options
 		this.validateOptions(this.options);
 		assertSafeOutputRoot(this.options.sitePath, this.options.output);
 
+		const site = await this.load();
+		if (!site) {
+			this._console.success("No changes detected, skipping build");
+			return undefined;
+		}
+
+		const build = await this.render(site);
+		await this.write(site, build);
+
+		const executionTime = Date.now() - startTime;
+		this._console.success(`Build completed in ${executionTime}ms`);
+		return build;
+	}
+
+	/**
+	 * Read all that the render step needs: the site folder, the template folder
+	 * and the GitHub data. This step also makes the site folder and writes the
+	 * cache of the site. The result is `undefined` when nothing changed after
+	 * the last build.
+	 */
+	private async load(): Promise<DoculaSite | undefined> {
 		// Resolve the template path from options and apply any local overrides
 		const resolvedTemplatePath = mergeTemplateOverrides(
 			this._options,
@@ -215,8 +260,7 @@ export class DoculaBuilder {
 				this.options.autoReadme,
 			);
 			if (!assetsChanged) {
-				this._console.success("No changes detected, skipping build");
-				return;
+				return undefined;
 			}
 		}
 
@@ -279,13 +323,7 @@ export class DoculaBuilder {
 		// Resolve the favicon. Prefer a user-supplied favicon.ico, falling
 		// back to logo.svg or logo.png so sites without a favicon still get
 		// one auto-generated from their logo.
-		const faviconCandidates = ["favicon.ico", "logo.svg", "logo.png"];
-		const resolvedFavicon = faviconCandidates.find((file) =>
-			isConfinedRegularFile(
-				path.join(this.options.sitePath, file),
-				this.options.sitePath,
-			),
-		);
+		const resolvedFavicon = findFaviconFile(this.options.sitePath);
 		if (resolvedFavicon) {
 			doculaData.faviconUrl = buildUrlPath(
 				this.options.baseUrl,
@@ -308,90 +346,7 @@ export class DoculaBuilder {
 			);
 		}
 
-		// Normalize API specs into openApiSpecs array
-		if (Array.isArray(this.options.openApiUrl)) {
-			doculaData.openApiSpecs = this.options.openApiUrl.map((spec) => ({
-				name: spec.name,
-				url: isRemoteUrl(spec.url)
-					? spec.url
-					: buildUrlPath(this.options.apiPath, spec.url),
-				...(typeof spec.order === "number" && { order: spec.order }),
-			}));
-		} else if (typeof this.options.openApiUrl === "string") {
-			doculaData.openApiSpecs = [
-				{ name: "API Reference", url: this.options.openApiUrl },
-			];
-		} else {
-			const detectedSpecs: Array<{
-				name: string;
-				url: string;
-			}> = [];
-			// Auto-detect root swagger.json
-			if (fs.existsSync(`${doculaData.sitePath}/api/swagger.json`)) {
-				const rootUrl = buildUrlPath(
-					this.options.baseUrl,
-					this.options.apiPath,
-					"swagger.json",
-				);
-				detectedSpecs.push({
-					name: "API Reference",
-					url: rootUrl,
-				});
-			}
-
-			// Auto-detect subdirectory swagger.json files (api/*/swagger.json)
-			const apiDir = `${doculaData.sitePath}/api`;
-			if (fs.existsSync(apiDir)) {
-				try {
-					const entries = await fs.promises.readdir(apiDir, {
-						withFileTypes: true,
-					});
-					for (const entry of entries) {
-						if (
-							entry.isDirectory() &&
-							fs.existsSync(`${apiDir}/${entry.name}/swagger.json`)
-						) {
-							const specUrl = buildUrlPath(
-								this.options.baseUrl,
-								this.options.apiPath,
-								entry.name,
-								"swagger.json",
-							);
-							const displayName = entry.name
-								.replace(/[-_]/g, " ")
-								.replace(/\b\w/g, (c) => c.toUpperCase());
-							detectedSpecs.push({
-								name: displayName,
-								url: specUrl,
-							});
-						}
-					}
-				} catch {
-					// Ignore errors reading api directory
-				}
-			}
-
-			if (detectedSpecs.length > 0) {
-				doculaData.openApiSpecs = detectedSpecs;
-			}
-		}
-
-		// Sort specs by order (ascending, undefined last)
-		if (doculaData.openApiSpecs && doculaData.openApiSpecs.length > 1) {
-			doculaData.openApiSpecs.sort((a, b) => {
-				const aOrder = a.order ?? Number.MAX_SAFE_INTEGER;
-				const bOrder = b.order ?? Number.MAX_SAFE_INTEGER;
-				return aOrder - bOrder;
-			});
-		}
-
-		// Read the local spec files
-		for (const spec of doculaData.openApiSpecs ?? []) {
-			const file = loadOpenApiSpecFile(this.options.sitePath, spec.url);
-			if (file) {
-				spec.file = file;
-			}
-		}
+		doculaData.openApiSpecs = this.loadOpenApiSpecs();
 
 		// Get data from github
 		if (this.options.githubPath) {
@@ -524,16 +479,92 @@ export class DoculaBuilder {
 		// Set lastModified for pages without a specific source file (home, changelog listing, API)
 		doculaData.lastModified = new Date().toISOString().split("T")[0];
 
+		const assets = listAssets(
+			this._hash,
+			this._options,
+			doculaData,
+			validManifest?.assets ?? {},
+			currentAssetHashes,
+		);
+
+		return {
+			data: doculaData,
+			assets,
+			manifest: {
+				version: 1,
+				configHash: currentConfigHash,
+				templateHash: currentTemplateHash,
+				docs: currentDocHashes,
+				changelog: currentChangelogHashes,
+				assets: currentAssetHashes,
+			},
+		};
+	}
+
+	/**
+	 * Give the OpenAPI specs of the site, sorted by `order`. Each spec with a
+	 * local file has the text of the file.
+	 */
+	private loadOpenApiSpecs(): DoculaOpenApiSpecEntry[] {
+		const { apiPath, baseUrl, openApiUrl, sitePath } = this.options;
+		let specs: DoculaOpenApiSpecEntry[];
+		if (Array.isArray(openApiUrl)) {
+			specs = openApiUrl.map((spec) => ({
+				name: spec.name,
+				url: isRemoteUrl(spec.url) ? spec.url : buildUrlPath(apiPath, spec.url),
+				...(typeof spec.order === "number" && { order: spec.order }),
+			}));
+		} else if (typeof openApiUrl === "string") {
+			specs = [{ name: "API Reference", url: openApiUrl }];
+		} else {
+			// Detect api/swagger.json and api/*/swagger.json
+			specs = findSwaggerFiles(sitePath).map((file) => {
+				const folders = file.split("/").slice(1, -1);
+				return {
+					name:
+						folders[0]
+							?.replace(/[-_]/g, " ")
+							.replace(/\b\w/g, (c) => c.toUpperCase()) ?? "API Reference",
+					url: buildUrlPath(baseUrl, apiPath, ...folders, "swagger.json"),
+				};
+			});
+		}
+
+		// Sort specs by order (ascending, undefined last)
+		specs.sort(
+			(a, b) =>
+				(a.order ?? Number.MAX_SAFE_INTEGER) -
+				(b.order ?? Number.MAX_SAFE_INTEGER),
+		);
+
+		for (const spec of specs) {
+			const file = loadOpenApiSpecFile(sitePath, spec.url);
+			if (file) {
+				spec.file = file;
+			}
+		}
+
+		return specs;
+	}
+
+	/**
+	 * Render each page and each feed, and put the assets in the list of files.
+	 * This step does not write to the disk.
+	 */
+	private async render(site: DoculaSite): Promise<DoculaBuild> {
+		const { data } = site;
+		const files: DoculaOutputFile[] = [];
+
 		// Build the home page (index.html) based on content detection
 		this._console.step("Building pages...");
-		if (doculaData.hasReadme) {
-			await this.buildIndexPage(doculaData);
+		if (data.hasReadme) {
+			files.push(...(await this.renderIndexPage(data)));
 			this._console.fileBuilt("index.html");
-		} else if (doculaData.hasDocuments) {
-			await this.buildDocsHomePage(doculaData);
+		} else if (data.hasDocuments) {
+			files.push(...(await this.renderDocsHomePage(data)));
 			this._console.fileBuilt("index.html");
-		} else if (doculaData.hasApi) {
-			await this.buildApiHomePage(doculaData);
+		} else if (data.hasApi) {
+			files.push(...(await renderApiHomePage(this._ecto, data)));
 			this._console.fileBuilt("index.html");
 		} else {
 			this._console.error(
@@ -543,290 +574,104 @@ export class DoculaBuilder {
 		}
 
 		// Build the sitemap (/sitemap.xml)
-		await this.buildSiteMapPage(doculaData);
+		files.push(...renderSiteMapPage(data, this._options));
 		this._console.fileBuilt("sitemap.xml");
 
 		// Build the robots.txt (/robots.txt)
-		await this.buildRobotsPage(doculaData);
+		files.push(...renderRobotsPage(data));
 		this._console.fileBuilt("robots.txt");
 
 		// Build the RSS feed (/feed.xml)
-		if (doculaData.hasDocuments) {
-			await this.buildFeedPage(doculaData);
+		if (data.hasDocuments) {
+			files.push(...renderFeedPage(data));
 			this._console.fileBuilt("feed.xml");
 		}
 
 		// Build the changelog JSON feeds (/changelog.json and /changelog-latest.json)
 		// Require the changelog-entry template so feed URLs don't point to pages that were never built.
-		if (doculaData.hasChangelog && doculaData.templates?.changelogEntry) {
-			await this.buildChangelogFeedJson(doculaData);
+		if (data.hasChangelog && data.templates?.changelogEntry) {
+			files.push(...renderChangelogFeedJson(data));
 			this._console.fileBuilt("changelog.json");
-			await this.buildChangelogLatestFeedJson(doculaData);
+			files.push(...renderChangelogLatestFeedJson(data, this._options));
 			this._console.fileBuilt("changelog-latest.json");
 		}
 
-		if (doculaData.hasDocuments) {
+		if (data.hasDocuments) {
 			this._console.step("Building documentation pages...");
-			await this.buildDocsPages(doculaData);
+			files.push(...(await this.renderDocsPages(data)));
 			/* v8 ignore next 3 -- @preserve */
-			for (const document of doculaData.documents ?? []) {
+			for (const document of data.documents ?? []) {
 				this._console.fileBuilt(document.urlPath);
 			}
 		}
 
 		// Build the API documentation page
-		if (doculaData.hasApi) {
+		if (data.hasApi) {
 			this._console.step("Building API page...");
-			await this.buildAllApiPages(doculaData);
+			files.push(...(await renderAllApiPages(this._ecto, data)));
 			this._console.fileBuilt(`${this.options.apiPath}/index.html`);
 		}
 
 		// Build changelog pages (/changelog/index.html and /changelog/{slug}/index.html)
-		if (doculaData.hasChangelog) {
+		if (data.hasChangelog) {
 			this._console.step("Building changelog...");
-			await this.buildChangelogPage(doculaData);
+			files.push(
+				...(await renderChangelogPage(this._ecto, this._options, data)),
+			);
 			this._console.fileBuilt(`${this.options.changelogPath}/index.html`);
-			await this.buildChangelogEntryPages(doculaData);
+			files.push(...(await renderChangelogEntryPages(this._ecto, data)));
 			/* v8 ignore next 3 -- @preserve */
-			for (const entry of doculaData.changelogEntries ?? []) {
+			for (const entry of data.changelogEntries ?? []) {
 				this._console.fileBuilt(
 					`${this.options.changelogPath}/${entry.slug}/index.html`,
 				);
 			}
 		}
 
-		const siteRelativePath = this.options.sitePath;
-		const previousAssets = validManifest?.assets ?? {};
+		// The assets come before the LLM files and the search index, so an asset
+		// cannot replace those files
+		files.push(...site.assets.flatMap((group) => group.files));
 
-		this._console.step("Copying assets...");
-
-		// Copy over favicon
-		if (
-			!hashAssetAndCheckSkip(
-				this._hash,
-				`${siteRelativePath}/favicon.ico`,
-				`${this.options.output}/favicon.ico`,
-				"favicon.ico",
-				previousAssets,
-				currentAssetHashes,
-			)
-		) {
-			assertInsideOutput(
-				this.options.output,
-				`${this.options.output}/favicon.ico`,
-			);
-			await fs.promises.copyFile(
-				`${siteRelativePath}/favicon.ico`,
-				`${this.options.output}/favicon.ico`,
-			);
-			this._console.fileCopied("favicon.ico");
-		}
-
-		// Copy over logo
-		if (
-			!hashAssetAndCheckSkip(
-				this._hash,
-				`${siteRelativePath}/logo.svg`,
-				`${this.options.output}/logo.svg`,
-				"logo.svg",
-				previousAssets,
-				currentAssetHashes,
-			)
-		) {
-			assertInsideOutput(
-				this.options.output,
-				`${this.options.output}/logo.svg`,
-			);
-			await fs.promises.copyFile(
-				`${siteRelativePath}/logo.svg`,
-				`${this.options.output}/logo.svg`,
-			);
-			this._console.fileCopied("logo.svg");
-		}
-
-		// Copy over logo.png (used as a fallback favicon when favicon.ico
-		// and logo.svg are not provided).
-		if (
-			!hashAssetAndCheckSkip(
-				this._hash,
-				path.join(siteRelativePath, "logo.png"),
-				path.join(this.options.output, "logo.png"),
-				"logo.png",
-				previousAssets,
-				currentAssetHashes,
-			)
-		) {
-			assertInsideOutput(
-				this.options.output,
-				path.join(this.options.output, "logo.png"),
-			);
-			await fs.promises.copyFile(
-				path.join(siteRelativePath, "logo.png"),
-				path.join(this.options.output, "logo.png"),
-			);
-			this._console.fileCopied("logo.png");
-		}
-
-		// Copy over logo_horizontal
-		if (
-			!hashAssetAndCheckSkip(
-				this._hash,
-				`${siteRelativePath}/logo_horizontal.png`,
-				`${this.options.output}/logo_horizontal.png`,
-				"logo_horizontal.png",
-				previousAssets,
-				currentAssetHashes,
-			)
-		) {
-			assertInsideOutput(
-				this.options.output,
-				`${this.options.output}/logo_horizontal.png`,
-			);
-			await fs.promises.copyFile(
-				`${siteRelativePath}/logo_horizontal.png`,
-				`${this.options.output}/logo_horizontal.png`,
-			);
-			this._console.fileCopied("logo_horizontal.png");
-		}
-
-		// Copy over css
-		/* v8 ignore next -- @preserve */
-		if (fs.existsSync(`${resolvedTemplatePath}/css`)) {
-			copyDirectoryWithHashing(
-				this._hash,
-				`${resolvedTemplatePath}/css`,
-				`${this.options.output}/css`,
-				"css",
-				previousAssets,
-				currentAssetHashes,
-				this.options.output,
-			);
-			this._console.fileCopied("css/");
-		}
-
-		// Copy over js
-		/* v8 ignore next -- @preserve */
-		if (fs.existsSync(`${resolvedTemplatePath}/js`)) {
-			copyDirectoryWithHashing(
-				this._hash,
-				`${resolvedTemplatePath}/js`,
-				`${this.options.output}/js`,
-				"js",
-				previousAssets,
-				currentAssetHashes,
-				this.options.output,
-			);
-			this._console.fileCopied("js/");
-		}
-
-		// Copy over variables
-		if (
-			!hashAssetAndCheckSkip(
-				this._hash,
-				`${siteRelativePath}/variables.css`,
-				`${this.options.output}/css/variables.css`,
-				"variables.css",
-				previousAssets,
-				currentAssetHashes,
-			)
-		) {
-			assertInsideOutput(
-				this.options.output,
-				`${this.options.output}/css/variables.css`,
-			);
-			await fs.promises.copyFile(
-				`${siteRelativePath}/variables.css`,
-				`${this.options.output}/css/variables.css`,
-			);
-			this._console.fileCopied("css/variables.css");
-		}
-
-		// Record swagger.json hash(es) for change detection
-		const swaggerPath = `${siteRelativePath}/api/swagger.json`;
-		if (isConfinedRegularFile(swaggerPath, siteRelativePath)) {
-			currentAssetHashes["api/swagger.json"] = hashFile(
-				this._hash,
-				swaggerPath,
-			);
-		}
-
-		// Also track swagger.json in api subdirectories
-		const apiDirPath = `${siteRelativePath}/api`;
-		if (fs.existsSync(apiDirPath)) {
-			try {
-				const apiEntries = await fs.promises.readdir(apiDirPath, {
-					withFileTypes: true,
-				});
-				for (const entry of apiEntries) {
-					if (entry.isDirectory()) {
-						const subSwaggerPath = `${apiDirPath}/${entry.name}/swagger.json`;
-						if (isConfinedRegularFile(subSwaggerPath, siteRelativePath)) {
-							const hashKey = `api/${entry.name}/swagger.json`;
-							currentAssetHashes[hashKey] = hashFile(
-								this._hash,
-								subSwaggerPath,
-							);
-						}
-					}
-				}
-			} catch {
-				// Ignore errors reading api subdirectories
-			}
-		}
-
-		// Copy over public folder contents (differential) and record their hashes
-		copyPublicFolder(
-			this._console,
-			this._hash,
-			siteRelativePath,
-			this.options.output,
-			validManifest?.assets ?? {},
-			currentAssetHashes,
-		);
-
-		// Copy non-markdown assets from changelog/ to output
-		const changelogOutput = `${this.options.output}/${this.options.changelogPath}`;
-		assertInsideOutput(this.options.output, changelogOutput);
-		copyContentAssets(
-			this._options,
-			`${doculaData.sitePath}/changelog`,
-			changelogOutput,
-		);
-
-		// Copy assets from each document's source directory into its output directory
-		// so that relative paths in markdown (e.g. images/diagram.png) resolve correctly
-		if (doculaData.documents?.length) {
-			copyDocumentSiblingAssets(this._options, doculaData);
-		}
-
-		// Build LLM index/content files after static assets are in place
+		// Build the LLM index/content files
 		/* v8 ignore next 3 -- @preserve */
 		if (this.options.enableLlmsTxt) {
 			this._console.step("Building LLM files...");
 		}
 
-		await this.buildLlmsFiles(doculaData);
+		files.push(...(await renderLlmsFiles(this._options, this._console, data)));
 
 		// Build the search index (search-index.json) consumed by the client UI
-		await this.buildSearchIndex(doculaData);
+		files.push(...renderSearchIndex(this._console, data));
 
-		// Save build manifest for differential builds
+		return { data, files };
+	}
+
+	/**
+	 * Write the files to the output directory. Then save the build manifest for
+	 * differential builds.
+	 */
+	private async write(site: DoculaSite, build: DoculaBuild): Promise<void> {
+		this._console.step("Copying assets...");
+		const written = await writeOutputFiles(build.data, build.files);
+
+		for (const group of site.assets) {
+			if (group.step) {
+				this._console.step(group.step);
+			}
+
+			if (group.reportFiles) {
+				for (const file of group.files.filter((item) => written.has(item))) {
+					this._console.fileCopied(file.path);
+				}
+			}
+
+			if (group.reportFolder) {
+				this._console.fileCopied(group.reportFolder);
+			}
+		}
+
 		ensureCacheInGitignore(this._options, this._console, this.options.sitePath);
-		const newManifest: BuildManifest = {
-			version: 1,
-			configHash: currentConfigHash,
-			templateHash: currentTemplateHash,
-			docs: currentDocHashes,
-			changelog: currentChangelogHashes,
-			assets: currentAssetHashes,
-		};
-		saveBuildManifest(this.options.sitePath, newManifest);
-
-		const endTime = Date.now();
-
-		const executionTime = endTime - startTime;
-
-		this._console.success(`Build completed in ${executionTime}ms`);
+		saveBuildManifest(this.options.sitePath, site.manifest);
 	}
 
 	private warnSkippedSymbolicLinks(): void {
@@ -848,6 +693,7 @@ export class DoculaBuilder {
 			".cache",
 			".gitignore",
 			path.join("api", "swagger.json"),
+			"public",
 		];
 
 		for (const name of namedPaths) {
@@ -1274,10 +1120,6 @@ export class DoculaBuilder {
 
 	public async buildApiPage(data: DoculaData): Promise<void> {
 		await writeOutputFiles(data, await renderApiPage(this._ecto, data));
-	}
-
-	public async buildAllApiPages(data: DoculaData): Promise<void> {
-		await writeOutputFiles(data, await renderAllApiPages(this._ecto, data));
 	}
 
 	public async buildApiHomePage(data: DoculaData): Promise<void> {

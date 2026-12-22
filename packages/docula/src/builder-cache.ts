@@ -257,33 +257,6 @@ export function hasAssetsChanged(
 	return false;
 }
 
-export function hashAssetAndCheckSkip(
-	hash: Hashery,
-	sourcePath: string,
-	targetPath: string,
-	assetKey: string,
-	previousAssets: Record<string, string>,
-	currentAssets: Record<string, string>,
-): boolean {
-	if (!fs.existsSync(sourcePath)) {
-		return true;
-	}
-
-	const stats = fs.lstatSync(sourcePath);
-	if (!stats.isFile() || stats.isSymbolicLink()) {
-		return true;
-	}
-
-	const fileHash = hashFile(hash, sourcePath);
-	currentAssets[assetKey] = fileHash;
-
-	if (previousAssets[assetKey] === fileHash && fs.existsSync(targetPath)) {
-		return true;
-	}
-
-	return false;
-}
-
 export function ensureCacheInGitignore(
 	options: DoculaOptions,
 	console: DoculaConsole,

@@ -5,17 +5,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DoculaBuilder, type DoculaData } from "../src/builder.js";
 import {
 	hasAssetsChanged,
-	hashAssetAndCheckSkip,
 	hashFile,
 	hashSourceFiles,
 	loadBuildManifest,
 } from "../src/builder-cache.js";
 import {
-	copyContentAssets,
-	copyDocumentSiblingAssets,
-	copyPublicFolder,
+	type DoculaAssetGroup,
+	listAssets,
 	mergeTemplateOverrides,
 } from "../src/builder-files.js";
+import { writeOutputFiles } from "../src/builder-output.js";
 import { DoculaConsole } from "../src/console.js";
 import { DoculaOptions } from "../src/options.js";
 import { loadSiteFiles } from "../src/site-loader.js";
@@ -43,6 +42,10 @@ function makeOptions(sitePath: string, output: string): DoculaOptions {
 	options.quiet = true;
 	options.templatePath = "test/fixtures/template-example/";
 	return options;
+}
+
+function listOutputPaths(groups: DoculaAssetGroup[]): string[] {
+	return groups.flatMap((group) => group.files).map((file) => file.path);
 }
 
 function collectFiles(dir: string): string[] {
@@ -133,43 +136,56 @@ describe("security path confinement", () => {
 			false,
 		);
 		expect(outputContains(output, "CHANGELOG_SYMLINK_LEAK")).toBe(false);
-
-		copyContentAssets(
-			options,
-			path.join(sitePath, "changelog"),
-			path.join(output, "changelog"),
-		);
-		expect(fs.existsSync(path.join(output, "changelog", "note.txt"))).toBe(
-			false,
-		);
 	});
 
-	it("does not copy public files through a public root symbolic link", () => {
+	it("does not copy public files through a public root symbolic link", async () => {
 		const sitePath = makeTempDir("public-root-site");
 		const outside = makeTempDir("public-root-out");
 		const output = makeTempDir("public-root-output");
+		fs.writeFileSync(path.join(sitePath, "README.md"), "# Site\n");
 		fs.writeFileSync(
 			path.join(outside, "leaked.txt"),
 			"V_PUBROOT_OUTSIDE_MARKER",
 		);
 		fs.symlinkSync(outside, path.join(sitePath, "public"));
 
-		copyPublicFolder(quietConsole(), testHash, sitePath, output, {}, {});
+		await new DoculaBuilder(makeOptions(sitePath, output)).build();
 
 		expect(fs.existsSync(path.join(output, "leaked.txt"))).toBe(false);
 	});
 
-	it("does not warn that a regular public file is a symbolic link", () => {
+	it("does not copy a symbolic link in the public folder or in a template folder", async () => {
+		const sitePath = makeTempDir("nested-link-site");
+		const outside = makeTempDir("nested-link-out");
+		const output = makeTempDir("nested-link-output");
+		const templatePath = cloneFixture("test/fixtures/template-example");
+		const outsideFile = path.join(outside, "secret.css");
+		fs.writeFileSync(path.join(sitePath, "README.md"), "# Site\n");
+		fs.writeFileSync(outsideFile, "NESTED_LINK_LEAK");
+		fs.mkdirSync(path.join(sitePath, "public"));
+		fs.symlinkSync(outsideFile, path.join(sitePath, "public", "secret.css"));
+		fs.symlinkSync(outsideFile, path.join(templatePath, "css", "secret.css"));
+
+		const options = makeOptions(sitePath, output);
+		options.templatePath = templatePath;
+		await new DoculaBuilder(options).build();
+
+		expect(fs.existsSync(path.join(output, "index.html"))).toBe(true);
+		expect(outputContains(output, "NESTED_LINK_LEAK")).toBe(false);
+	});
+
+	it("does not warn that a regular public file is a symbolic link", async () => {
 		const sitePath = makeTempDir("public-file-site");
 		const output = makeTempDir("public-file-output");
+		fs.writeFileSync(path.join(sitePath, "README.md"), "# Site\n");
 		fs.writeFileSync(path.join(sitePath, "public"), "not a directory");
 		const messages: string[] = [];
-		const doculaConsole = quietConsole();
-		doculaConsole.warn = (message: string) => {
+		const builder = new DoculaBuilder(makeOptions(sitePath, output));
+		builder.console.warn = (message: string) => {
 			messages.push(String(message));
 		};
 
-		copyPublicFolder(doculaConsole, testHash, sitePath, output, {}, {});
+		await builder.build();
 
 		expect(messages).toEqual([]);
 		expect(fs.existsSync(path.join(output, "public"))).toBe(false);
@@ -570,40 +586,6 @@ describe("security path confinement", () => {
 		expect(fs.existsSync(path.join(parent, "escaped-docs"))).toBe(false);
 	});
 
-	it("skips a symbolic-link asset during hash checks", () => {
-		const sitePath = makeTempDir("hash-link-site");
-		const outside = makeTempDir("hash-link-out");
-		fs.writeFileSync(path.join(outside, "secret.txt"), "hash-secret");
-		const linkPath = path.join(sitePath, "favicon.ico");
-		fs.symlinkSync(path.join(outside, "secret.txt"), linkPath);
-		const current: Record<string, string> = {};
-
-		expect(
-			hashAssetAndCheckSkip(
-				testHash,
-				linkPath,
-				path.join(sitePath, "out.ico"),
-				"favicon.ico",
-				{},
-				current,
-			),
-		).toBe(true);
-		expect(current["favicon.ico"]).toBeUndefined();
-
-		const dirPath = path.join(sitePath, "logo.svg");
-		fs.mkdirSync(dirPath);
-		expect(
-			hashAssetAndCheckSkip(
-				testHash,
-				dirPath,
-				path.join(sitePath, "out.svg"),
-				"logo.svg",
-				{},
-				current,
-			),
-		).toBe(true);
-	});
-
 	it("does not copy a sibling asset when the docs directory is a symbolic link", () => {
 		const sitePath = makeTempDir("sibling-docs-link-site");
 		const outside = makeTempDir("sibling-docs-link-out");
@@ -612,19 +594,24 @@ describe("security path confinement", () => {
 		fs.symlinkSync(outside, path.join(sitePath, "docs"));
 
 		const options = makeOptions(sitePath, output);
-		copyDocumentSiblingAssets(options, {
-			sitePath,
-			output,
-			documents: [
-				{
-					documentPath: "docs/index.md",
-					urlPath: "/docs/index.html",
-					markdown: "see note.txt",
-				},
-			],
-		} as never);
+		const assets = listAssets(
+			testHash,
+			options,
+			{
+				...options,
+				documents: [
+					{
+						documentPath: "docs/index.md",
+						urlPath: "/docs/index.html",
+						markdown: "see note.txt",
+					},
+				],
+			} as never,
+			{},
+			{},
+		);
 
-		expect(fs.existsSync(path.join(output, "docs", "note.txt"))).toBe(false);
+		expect(listOutputPaths(assets)).not.toContain("docs/note.txt");
 	});
 
 	it("does not copy a sibling asset from a document path outside the site", () => {
@@ -638,21 +625,24 @@ describe("security path confinement", () => {
 		fs.symlinkSync(path.join(sitePath, "docs"), path.join(root, "back"));
 
 		const options = makeOptions(sitePath, output);
-		copyDocumentSiblingAssets(options, {
-			sitePath,
-			output,
-			documents: [
-				{
-					documentPath: "../back/index.md",
-					urlPath: "/docs/guide/index.html",
-					markdown: "see note.txt",
-				},
-			],
-		} as never);
-
-		expect(fs.existsSync(path.join(output, "docs", "guide", "note.txt"))).toBe(
-			false,
+		const assets = listAssets(
+			testHash,
+			options,
+			{
+				...options,
+				documents: [
+					{
+						documentPath: "../back/index.md",
+						urlPath: "/docs/guide/index.html",
+						markdown: "see note.txt",
+					},
+				],
+			} as never,
+			{},
+			{},
 		);
+
+		expect(listOutputPaths(assets)).not.toContain("docs/guide/note.txt");
 	});
 
 	it("treats a symbolic-link named asset as a changed asset", () => {
@@ -833,6 +823,8 @@ describe("security path confinement", () => {
 			"Output path leaves the output directory",
 		);
 		expect(fs.readFileSync(outsideFile, "utf8")).toBe("ORIGINAL");
+		// The next build must not skip a site that the build did not write
+		expect(loadBuildManifest(sitePath)).toBeUndefined();
 	});
 
 	it("does not append to a .gitignore symbolic link", async () => {
@@ -881,6 +873,23 @@ describe("security path confinement", () => {
 			"Source is not a regular file inside the site folder: robots.txt",
 		);
 		expect(fs.existsSync(path.join(output, "robots.txt"))).toBe(false);
+	});
+
+	it("does not copy a template file that is a symbolic link at write time", async () => {
+		const templatePath = makeTempDir("template-link-template");
+		const output = makeTempDir("template-link-output");
+		const outsideFile = path.join(makeTempDir("template-link-out"), "a.css");
+		fs.writeFileSync(outsideFile, "OUTSIDE");
+		fs.symlinkSync(outsideFile, path.join(templatePath, "a.css"));
+
+		await expect(
+			writeOutputFiles({ sitePath: templatePath, templatePath, output }, [
+				{ path: "a.css", source: "a.css", root: "template" },
+			]),
+		).rejects.toThrow(
+			"Source is not a regular file in the template folder: a.css",
+		);
+		expect(fs.existsSync(path.join(output, "a.css"))).toBe(false);
 	});
 
 	it("returns no hashes for a symbolic-link source root", () => {
