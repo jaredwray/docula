@@ -4,13 +4,13 @@ import type { LanguageModel } from "ai";
 import { white } from "colorette";
 import type { Hashery } from "hashery";
 import { Writr, type WritrMetadata, type WritrOptions } from "writr";
+import type { DoculaConsole } from "./console.js";
+import type { DoculaAIOptions } from "./options.js";
 import {
 	isConfinedRegularFile,
 	isSafeCacheDirectory,
 	removeSymbolicLink,
-} from "./builder-utils.js";
-import type { DoculaConsole } from "./console.js";
-import type { DoculaAIOptions } from "./options.js";
+} from "./path-checks.js";
 import type { DoculaChangelogEntry, DoculaDocument } from "./types.js";
 
 const writrOptions: WritrOptions = {

@@ -1,12 +1,12 @@
 import fs from "node:fs";
 import path from "node:path";
+import { isRemoteUrl } from "./builder-utils.js";
 import {
 	isConfinedDirectory,
 	isConfinedRegularFile,
 	isPathWithinBasePath,
-	isRemoteUrl,
 	toPosixPath,
-} from "./builder-utils.js";
+} from "./path-checks.js";
 import type { DoculaSiteFile, DoculaSiteFiles } from "./site-files.js";
 import type { DoculaOpenApiSpecFile } from "./types.js";
 

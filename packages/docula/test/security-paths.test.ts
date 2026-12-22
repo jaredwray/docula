@@ -174,6 +174,32 @@ describe("security path confinement", () => {
 		expect(outputContains(output, "NESTED_LINK_LEAK")).toBe(false);
 	});
 
+	it("does not use a symbolic link in a template folder as a partial", async () => {
+		const sitePath = makeTempDir("partial-link-site");
+		const output = `${makeTempDir("partial-link-output")}/dist`;
+		const outside = makeTempDir("partial-link-out");
+		const templatePath = cloneFixture("test/fixtures/template-example");
+		fs.writeFileSync(path.join(sitePath, "README.md"), "# Site\n");
+		fs.writeFileSync(path.join(outside, "leak.hbs"), "PARTIAL_LINK_LEAK");
+		fs.symlinkSync(
+			path.join(outside, "leak.hbs"),
+			path.join(templatePath, "includes/file.hbs"),
+		);
+		fs.symlinkSync(outside, path.join(templatePath, "partials"));
+
+		const options = makeOptions(sitePath, output);
+		options.templatePath = templatePath;
+
+		// "file" is a linked file, and "leak" is in a linked folder
+		for (const name of ["file", "leak"]) {
+			fs.writeFileSync(path.join(templatePath, "home.hbs"), `{{> ${name}}}`);
+			await expect(new DoculaBuilder(options).build()).rejects.toThrow(
+				`The partial ${name} could not be found`,
+			);
+		}
+		expect(fs.existsSync(output)).toBe(false);
+	});
+
 	it("does not warn that a regular public file is a symbolic link", async () => {
 		const sitePath = makeTempDir("public-file-site");
 		const output = makeTempDir("public-file-output");

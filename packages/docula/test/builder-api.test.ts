@@ -1,17 +1,16 @@
 import fs from "node:fs";
 import path from "node:path";
 import { CacheableNet } from "@cacheable/net";
-import { Ecto } from "ecto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DoculaBuilder, type DoculaData } from "../src/builder.js";
 import {
 	renderAllApiPages,
-	renderApiContent,
-	renderCombinedApiContent,
 	resolveOpenApiSpecUrl,
 } from "../src/builder-api.js";
 import { DoculaOptions } from "../src/options.js";
+import { safeFetch } from "../src/safe-fetch.js";
 import { loadOpenApiSpecFile } from "../src/site-loader.js";
+import { createTemplateRenderer } from "../src/template-engine.js";
 import githubMockContributors from "./fixtures/data-mocks/github-contributors.json";
 import githubMockReleases from "./fixtures/data-mocks/github-releases.json";
 import {
@@ -22,6 +21,8 @@ import {
 } from "./test-helpers.js";
 
 vi.mock("@cacheable/net");
+// Keep the real function, and let a test replace one response
+vi.mock("../src/safe-fetch.js", { spy: true });
 
 const defaultPathFields = {
 	baseUrl: "",
@@ -337,8 +338,12 @@ describe("DoculaBuilder - API", () => {
 
 			const builder = new DoculaBuilder(options, { quiet: true });
 
+			vi.mocked(safeFetch).mockClear();
+
 			try {
 				await builder.build();
+				// No page needs the spec, so the build does not request it
+				expect(safeFetch).not.toHaveBeenCalled();
 				const indexHtml = await fs.promises.readFile(
 					`${options.output}/index.html`,
 					"utf8",
@@ -602,8 +607,7 @@ describe("DoculaBuilder - API", () => {
 		});
 
 		it("renders no API page without a spec or an API template", async () => {
-			const { Ecto } = await import("ecto");
-			const ecto = new Ecto();
+			const renderTemplate = createTemplateRenderer(new Map());
 			const data = {
 				...defaultPathFields,
 				siteUrl: "http://foo.com",
@@ -616,16 +620,16 @@ describe("DoculaBuilder - API", () => {
 			} as DoculaData;
 
 			// No openApiSpecs set
-			expect(await renderAllApiPages(ecto, data)).toEqual([]);
+			expect(await renderAllApiPages(renderTemplate, data)).toEqual([]);
 
 			// Empty array
 			data.openApiSpecs = [];
-			expect(await renderAllApiPages(ecto, data)).toEqual([]);
+			expect(await renderAllApiPages(renderTemplate, data)).toEqual([]);
 
 			// No template
 			data.openApiSpecs = [{ name: "Test", url: "swagger.json" }];
 			data.templates = { home: "home.hbs" };
-			expect(await renderAllApiPages(ecto, data)).toEqual([]);
+			expect(await renderAllApiPages(renderTemplate, data)).toEqual([]);
 		});
 
 		it("should generate multi-spec llms.txt content", async () => {
@@ -841,60 +845,52 @@ describe("DoculaBuilder - API", () => {
 		});
 	});
 
-	describe("Docula Builder - renderCombinedApiContent / renderApiContent branches", () => {
-		it("defaults to an empty spec list when openApiSpecs is undefined", async () => {
-			const ecto = new Ecto();
-			const data = {
-				...defaultPathFields,
-				siteUrl: "http://foo.com",
-				siteTitle: "test",
-				siteDescription: "test",
-				sitePath: cloneFixture("test/fixtures/single-page-site"),
-				templatePath: "templates/classic",
-				output: makeTempDir("combined-empty"),
-				templates: { home: "home.hbs", api: "api.hbs" },
-			} as DoculaData;
-			// openApiSpecs intentionally left undefined -> `?? []` right side (L234)
-			const html = await renderCombinedApiContent(ecto, data);
-			expect(typeof html).toBe("string");
+	describe("Docula Builder - OpenAPI specs without a site file", () => {
+		it("shows the operations of a remote spec and requests the spec one time", async () => {
+			const sitePath = cloneFixture("test/fixtures/api-only-site");
+			const spec = fs.readFileSync(`${sitePath}/api/swagger.json`, "utf8");
+			const [operationPath] = Object.keys(JSON.parse(spec).paths);
+			fs.rmSync(`${sitePath}/api`, { recursive: true });
+			vi.mocked(safeFetch)
+				.mockClear()
+				.mockResolvedValueOnce(new Response(spec));
+			const options = Object.assign(new DoculaOptions(), {
+				quiet: true,
+				autoReadme: false,
+				sitePath,
+				output: makeTempDir("remote-spec"),
+				openApiUrl: "https://example.com/swagger.json",
+			});
+
+			await new DoculaBuilder(options).build();
+
+			// The home page of this site is also an API page
+			for (const page of ["index.html", "api/index.html"]) {
+				expect(fs.readFileSync(`${options.output}/${page}`, "utf8")).toContain(
+					operationPath,
+				);
+			}
+			expect(safeFetch).toHaveBeenCalledTimes(1);
 		});
 
-		it("renders without a parsed spec when a local spec is missing and not remote", async () => {
-			// The spec has no local file and its URL is not remote, so the page has
-			// no parsed spec.
-			const ecto = new Ecto();
-			const data = {
-				...defaultPathFields,
-				siteUrl: "http://foo.com",
-				siteTitle: "test",
-				siteDescription: "test",
+		it("builds the API page when the text of a spec is not available", async () => {
+			const options = Object.assign(new DoculaOptions(), {
+				quiet: true,
 				sitePath: cloneFixture("test/fixtures/single-page-site"),
-				templatePath: "templates/classic",
-				output: makeTempDir("combined-missing-local"),
-				templates: { home: "home.hbs", api: "api.hbs" },
-				openApiSpecs: [{ name: "Missing", url: "api/does-not-exist.json" }],
-			} as DoculaData;
-			const html = await renderCombinedApiContent(ecto, data);
-			expect(typeof html).toBe("string");
-			expect(html.length).toBeGreaterThan(0);
-		});
+				output: makeTempDir("missing-specs"),
+				openApiUrl: [
+					{ name: "Not JSON", url: "https://example.com/swagger.json" },
+					{ name: "Private address", url: "http://127.0.0.1/swagger.json" },
+					{ name: "Missing file", url: "does-not-exist.json" },
+				],
+			});
+			vi.mocked(safeFetch).mockResolvedValueOnce(new Response("<html>"));
 
-		it("renderApiContent delegates to combined rendering when specs exist", async () => {
-			const ecto = new Ecto();
-			const data = {
-				...defaultPathFields,
-				siteUrl: "http://foo.com",
-				siteTitle: "test",
-				siteDescription: "test",
-				sitePath: cloneFixture("test/fixtures/single-page-site"),
-				templatePath: "templates/classic",
-				output: makeTempDir("render-api-combined"),
-				templates: { home: "home.hbs", api: "api.hbs" },
-				openApiSpecs: [{ name: "Missing", url: "api/does-not-exist.json" }],
-			} as DoculaData;
-			const html = await renderApiContent(ecto, data);
-			expect(typeof html).toBe("string");
-			expect(html.length).toBeGreaterThan(0);
+			await new DoculaBuilder(options).build();
+
+			const html = fs.readFileSync(`${options.output}/api/index.html`, "utf8");
+			expect(html).toContain("<title>API Reference");
+			expect(html).not.toContain("api-sidebar__spec-heading");
 		});
 	});
 });

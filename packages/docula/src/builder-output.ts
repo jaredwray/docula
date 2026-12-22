@@ -1,41 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
-import { assertInsideOutput, isConfinedRegularFile } from "./builder-utils.js";
-
-/**
- * A file that a build copies as it is.
- *
- * `path` is relative to the output directory. `source` is relative to the
- * site folder, or to the template folder when `root` is "template". Each path
- * uses "/" as the separator.
- */
-export type DoculaOutputCopy = {
-	path: string;
-	source: string;
-	root?: "template";
-	/**
-	 * True when the file did not change after the last build. The writer then
-	 * keeps the file that is in the output directory.
-	 */
-	unchanged?: boolean;
-};
-
-/**
- * A file that a build puts in the output directory.
- *
- * `path` is relative to the output directory and uses "/" as the separator.
- * A file has `content` when the build rendered its text.
- */
-export type DoculaOutputFile =
-	{ path: string; content: string } | DoculaOutputCopy;
-
-/**
- * Join path segments into a path that is relative to the output directory.
- * The function removes empty segments, so a leading "/" has no effect.
- */
-export function toOutputPath(...segments: string[]): string {
-	return segments.join("/").split("/").filter(Boolean).join("/");
-}
+import { assertInsideOutput, isConfinedRegularFile } from "./path-checks.js";
+import type { DoculaOutputCopy, DoculaOutputFile } from "./types.js";
 
 /**
  * The folders that a build copies files from and writes output files to.

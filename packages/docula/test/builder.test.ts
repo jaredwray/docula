@@ -203,6 +203,54 @@ describe("DoculaBuilder", () => {
 			}
 		});
 
+		it.each(["home", "docs"])(
+			"should name the page template %s when the template does not have it",
+			async (name) => {
+				const options = Object.assign(new DoculaOptions(), {
+					quiet: true,
+					sitePath: cloneFixture("test/fixtures/multi-page-site"),
+					output: makeTempDir("missing-page-template"),
+					templatePath: cloneFixture("test/fixtures/template-example"),
+				});
+				fs.rmSync(`${options.templatePath}/${name}.hbs`);
+
+				await expect(new DoculaBuilder(options).build()).rejects.toThrow(
+					`The template folder has no page template: ${name}`,
+				);
+			},
+		);
+
+		it("should render the partials of each partial folder", async () => {
+			const options = Object.assign(new DoculaOptions(), {
+				quiet: true,
+				sitePath: cloneFixture("test/fixtures/single-page-site"),
+				output: makeTempDir("partial-folders"),
+				templatePath: makeTempDir("partial-folders-template"),
+			});
+			const files = {
+				"home.hbs": "{{> first}}|{{> nested/second}}|{{> shared}}",
+				"partials/first.hbs": "FIRST",
+				"partials/shared.hbs": "PARTIALS",
+				"includes/shared.hbs": "INCLUDES",
+				"includes/first.txt": "NOT A PARTIAL",
+				"templates/nested/second.mustache": "SECOND",
+			};
+			for (const [file, content] of Object.entries(files)) {
+				const filePath = path.join(options.templatePath, file);
+				fs.mkdirSync(path.dirname(filePath), { recursive: true });
+				fs.writeFileSync(filePath, content);
+			}
+			// A link that leads to no file does not stop the build
+			fs.symlinkSync("loop", path.join(options.templatePath, "loop"));
+
+			await new DoculaBuilder(options).build();
+
+			// The includes folder has priority over the partials folder
+			expect(fs.readFileSync(`${options.output}/index.html`, "utf8")).toBe(
+				"FIRST|SECOND|INCLUDES",
+			);
+		});
+
 		it("should auto-generate favicon from logo.svg when favicon.ico is missing", async () => {
 			const sitePath = makeTempDir("favicon-from-svg");
 			const output = `${sitePath}/dist`;

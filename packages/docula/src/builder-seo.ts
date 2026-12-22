@@ -1,13 +1,16 @@
 import { Writr, type WritrOptions } from "writr";
-import type { DoculaOutputFile } from "./builder-output.js";
 import {
 	buildAbsoluteSiteUrl,
 	escapeXml,
 	normalizePathForUrl,
 	summarizeMarkdown,
 } from "./builder-utils.js";
-import type { DoculaOptions } from "./options.js";
-import type { DoculaData, DoculaDocument } from "./types.js";
+import type {
+	DoculaData,
+	DoculaDocument,
+	DoculaOutputFile,
+	DoculaSiteOptions,
+} from "./types.js";
 
 const writrOptions: WritrOptions = {
 	throwOnEmitError: false,
@@ -172,7 +175,7 @@ export function resolveJsonLd(
 
 export function renderSiteMapPage(
 	data: DoculaData,
-	options: DoculaOptions,
+	options: DoculaSiteOptions,
 ): DoculaOutputFile[] {
 	const urls = [{ url: data.siteUrl }];
 
