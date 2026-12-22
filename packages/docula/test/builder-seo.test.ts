@@ -4,6 +4,7 @@ import { DoculaBuilder, type DoculaData } from "../src/builder.js";
 import { DoculaOptions } from "../src/options.js";
 import {
 	cleanupAfterEachBuildOnly,
+	cloneFixture,
 	makeTempDir,
 	setupGithubMock,
 } from "./test-helpers.js";
@@ -43,51 +44,31 @@ describe("DoculaBuilder - SEO", () => {
 	describe("Docula Builder - Build Robots and Sitemap", () => {
 		it("should build the robots.txt (/robots.txt)", async () => {
 			const builder = new DoculaBuilder(undefined, { quiet: true });
-			const options = new DoculaOptions();
-			options.quiet = true;
-			options.sitePath = "test/fixtures/single-page-site";
-			options.output = makeTempDir("robots-test");
+			const data = makeDoculaData();
 
-			if (fs.existsSync(options.output)) {
-				await fs.promises.rm(options.output, { recursive: true });
-			}
+			await builder.buildRobotsPage(data);
 
-			try {
-				await builder.buildRobotsPage(options);
-				const robots = await fs.promises.readFile(
-					`${options.output}/robots.txt`,
-					"utf8",
-				);
-				expect(robots).toBe("User-agent: *\nDisallow:");
-			} finally {
-				if (fs.existsSync(options.output)) {
-					await fs.promises.rm(options.output, { recursive: true });
-				}
-			}
+			expect(fs.readFileSync(`${data.output}/robots.txt`, "utf8")).toBe(
+				"User-agent: *\nDisallow:",
+			);
 		});
 		it("should copy the robots.txt (/robots.txt)", async () => {
-			const builder = new DoculaBuilder(undefined, { quiet: true });
-			const options = new DoculaOptions();
-			options.quiet = true;
-			options.sitePath = "test/fixtures/multi-page-site";
-			options.output = makeTempDir("robots-test-copy");
+			const sitePath = cloneFixture("test/fixtures/multi-page-site");
+			const output = makeTempDir("robots-test-copy");
+			const builder = new DoculaBuilder(
+				Object.assign(new DoculaOptions(), {
+					quiet: true,
+					sitePath,
+					output,
+					templatePath: "test/fixtures/template-example/",
+				}),
+			);
 
-			if (fs.existsSync(options.output)) {
-				await fs.promises.rm(options.output, { recursive: true });
-			}
+			await builder.build();
 
-			try {
-				await builder.buildRobotsPage(options);
-				const robots = await fs.promises.readFile(
-					`${options.output}/robots.txt`,
-					"utf8",
-				);
-				expect(robots).toBe("User-agent: *\nDisallow: /meow");
-			} finally {
-				if (fs.existsSync(options.output)) {
-					await fs.promises.rm(options.output, { recursive: true });
-				}
-			}
+			expect(fs.readFileSync(`${output}/robots.txt`, "utf8")).toBe(
+				"User-agent: *\nDisallow: /meow",
+			);
 		});
 		it("should build the sitemap.xml (/sitemap.xml)", async () => {
 			const builder = new DoculaBuilder(undefined, { quiet: true });

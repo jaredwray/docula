@@ -2,11 +2,25 @@ import type { ApiSpecData } from "./api-parser.js";
 import type { GithubData } from "./github.js";
 import type { DoculaOpenGraph } from "./options.js";
 
+/**
+ * A local OpenAPI spec file of the site.
+ */
+export type DoculaOpenApiSpecFile = {
+	/** The path of the file. The path is relative to the site folder. */
+	path: string;
+	/** The real path of the file on the disk. */
+	realPath: string;
+	/** The text of the file, without the white space at its start and end. */
+	content: string;
+};
+
 export type DoculaOpenApiSpecEntry = {
 	name: string;
 	url: string;
 	order?: number;
 	apiSpec?: ApiSpecData;
+	/** The local spec file that `url` names. The build sets this field. */
+	file?: DoculaOpenApiSpecFile;
 };
 
 export type DoculaChangelogEntry = {
@@ -52,6 +66,8 @@ export type DoculaData = {
 	openApiSpecs?: DoculaOpenApiSpecEntry[];
 	changelogEntries?: DoculaChangelogEntry[];
 	hasReadme?: boolean;
+	/** True when the site folder has a `robots.txt` file. */
+	hasRobotsTxt?: boolean;
 	/** The Markdown text of the project README that `autoReadme` found. */
 	readmeContent?: string;
 	/** The Markdown text of `README.md` in the site folder. */

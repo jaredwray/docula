@@ -5,16 +5,14 @@ import { Ecto } from "ecto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DoculaBuilder, type DoculaData } from "../src/builder.js";
 import {
-	getSafeLocalOpenApiSpec,
-	getSafeLocalOpenApiSpecForSpec,
 	renderAllApiPages,
 	renderApiContent,
 	renderCombinedApiContent,
-	resolveLocalOpenApiPathForSpec,
 	resolveOpenApiSpecUrl,
 	resolveSpecUrl,
 } from "../src/builder-api.js";
 import { DoculaOptions } from "../src/options.js";
+import { loadOpenApiSpecFile } from "../src/site-loader.js";
 import githubMockContributors from "./fixtures/data-mocks/github-contributors.json";
 import githubMockReleases from "./fixtures/data-mocks/github-releases.json";
 import {
@@ -604,29 +602,6 @@ describe("DoculaBuilder - API", () => {
 			}
 		});
 
-		it("should return undefined for remote URL in resolveLocalOpenApiPathForSpec", () => {
-			const data = {
-				...defaultPathFields,
-				sitePath: "test/fixtures/multi-api-site",
-			} as DoculaData;
-			expect(
-				resolveLocalOpenApiPathForSpec(data, "https://example.com/api.json"),
-			).toBeUndefined();
-		});
-
-		it("should resolve local path for resolveLocalOpenApiPathForSpec", () => {
-			const data = {
-				...defaultPathFields,
-				sitePath: "test/fixtures/multi-api-site",
-			} as DoculaData;
-			const result = resolveLocalOpenApiPathForSpec(
-				data,
-				"api/petstore/swagger.json",
-			);
-			expect(result).toContain("test/fixtures/multi-api-site");
-			expect(result).toContain("api/petstore/swagger.json");
-		});
-
 		it("should return remote URL as-is from resolveSpecUrl", () => {
 			const data = {
 				...defaultPathFields,
@@ -716,6 +691,11 @@ describe("DoculaBuilder - API", () => {
 				expect(llmsFull).toContain("### Users API");
 				expect(llmsFull).toContain("Petstore API");
 				expect(llmsFull).toContain("Users API");
+				// The text of each local spec file
+				expect(llmsFull).toContain(
+					'"url": "https://api.petstore.example.com/v1"',
+				);
+				expect(llmsFull).toContain('"url": "https://api.example.com/v2"');
 			} finally {
 				fs.rmSync(tempSitePath, { recursive: true, force: true });
 				await fs.promises.rm(options.output, {
@@ -810,89 +790,60 @@ describe("DoculaBuilder - API", () => {
 		});
 	});
 
-	describe("Docula Builder - getSafeLocalOpenApiSpec", () => {
-		it("returns undefined when no spec url is configured", async () => {
-			const data = {
-				...defaultPathFields,
-				sitePath: makeTempDir("no-spec"),
-			} as DoculaData;
-			expect(await getSafeLocalOpenApiSpec(data)).toBeUndefined();
-
-			data.openApiSpecs = [];
-			expect(await getSafeLocalOpenApiSpec(data)).toBeUndefined();
-		});
-
-		it("reads the first configured local spec", async () => {
+	describe("Docula Builder - loadOpenApiSpecFile", () => {
+		it("reads the local spec file that a spec url names", () => {
 			const dir = makeTempDir("local-spec");
+			const specPath = path.join(dir, "api", "swagger.json");
 			fs.mkdirSync(path.join(dir, "api"), { recursive: true });
-			fs.writeFileSync(
-				path.join(dir, "api", "swagger.json"),
-				'  {"openapi":"3.0.0"}  ',
-			);
-			const data = {
-				...defaultPathFields,
-				sitePath: dir,
-				openApiSpecs: [{ name: "Local", url: "api/swagger.json" }],
-			} as DoculaData;
-			const result = await getSafeLocalOpenApiSpec(data);
-			expect(result?.content).toBe('{"openapi":"3.0.0"}');
+			fs.writeFileSync(specPath, '  {"openapi":"3.0.0"}  ');
+			expect(loadOpenApiSpecFile(dir, "/api/swagger.json?v=2")).toEqual({
+				path: "api/swagger.json",
+				realPath: fs.realpathSync(specPath),
+				content: '{"openapi":"3.0.0"}',
+			});
 		});
-	});
 
-	describe("Docula Builder - getSafeLocalOpenApiSpecForSpec", () => {
-		it("returns undefined for a remote spec url", async () => {
-			const data = {
-				...defaultPathFields,
-				sitePath: makeTempDir("for-spec-remote"),
-			} as DoculaData;
+		it("returns undefined for a remote spec url", () => {
+			// The site has a file at the path that the URL text gives.
+			const dir = makeTempDir("for-spec-remote");
+			const hostDir = path.join(dir, "https:", "example.com");
+			fs.mkdirSync(hostDir, { recursive: true });
+			fs.writeFileSync(path.join(hostDir, "api.json"), "{}");
 			expect(
-				await getSafeLocalOpenApiSpecForSpec(
-					data,
-					"https://example.com/api.json",
-				),
+				loadOpenApiSpecFile(dir, "https://example.com/api.json"),
 			).toBeUndefined();
 		});
 
-		it("returns undefined when the resolved path escapes the site path", async () => {
-			const data = {
-				...defaultPathFields,
-				sitePath: makeTempDir("for-spec-escape"),
-			} as DoculaData;
+		it("returns undefined when the spec path leaves the site path", () => {
+			const root = makeTempDir("for-spec-escape");
+			const siteDir = path.join(root, "site");
+			fs.mkdirSync(path.join(siteDir, "api"), { recursive: true });
+			fs.writeFileSync(path.join(siteDir, "api", "swagger.json"), "{}");
+			fs.writeFileSync(path.join(root, "outside.json"), "{}");
+			// This link is outside the site and its target is inside the site.
+			fs.symlinkSync(path.join(siteDir, "api"), path.join(root, "back"));
+			expect(loadOpenApiSpecFile(siteDir, "../outside.json")).toBeUndefined();
 			expect(
-				await getSafeLocalOpenApiSpecForSpec(data, "../../etc/passwd"),
+				loadOpenApiSpecFile(siteDir, "../back/swagger.json"),
 			).toBeUndefined();
 		});
 
-		it("returns undefined when the resolved path is a directory", async () => {
+		it("returns undefined when the resolved path is a directory", () => {
 			const dir = makeTempDir("for-spec-dir");
 			fs.mkdirSync(path.join(dir, "swagger.json"));
-			const data = {
-				...defaultPathFields,
-				sitePath: dir,
-			} as DoculaData;
-			expect(
-				await getSafeLocalOpenApiSpecForSpec(data, "swagger.json"),
-			).toBeUndefined();
+			expect(loadOpenApiSpecFile(dir, "swagger.json")).toBeUndefined();
 		});
 
-		it("returns undefined when the resolved path is a symlink", async () => {
+		it("returns undefined when the resolved path is a symlink", () => {
 			const dir = makeTempDir("for-spec-symlink");
 			const target = path.join(dir, "real.json");
 			fs.writeFileSync(target, "{}");
 			fs.symlinkSync(target, path.join(dir, "swagger.json"));
-			const data = {
-				...defaultPathFields,
-				sitePath: dir,
-			} as DoculaData;
-			expect(
-				await getSafeLocalOpenApiSpecForSpec(data, "swagger.json"),
-			).toBeUndefined();
+			expect(loadOpenApiSpecFile(dir, "swagger.json")).toBeUndefined();
 		});
 
-		it("returns undefined when the real path escapes the real site path", async () => {
-			// Spec dir is a symlink to an out-of-tree directory: the post-realpath
-			// containment check (L152) rejects it even though the pre-resolution
-			// path looks contained.
+		it("returns undefined when the real path escapes the real site path", () => {
+			// The spec folder is a link to a folder outside the site.
 			const root = makeTempDir("for-spec-realpath");
 			const siteDir = path.join(root, "site");
 			const outsideDir = path.join(root, "outside");
@@ -900,12 +851,8 @@ describe("DoculaBuilder - API", () => {
 			fs.mkdirSync(outsideDir);
 			fs.writeFileSync(path.join(outsideDir, "swagger.json"), "{}");
 			fs.symlinkSync(outsideDir, path.join(siteDir, "linked"));
-			const data = {
-				...defaultPathFields,
-				sitePath: siteDir,
-			} as DoculaData;
 			expect(
-				await getSafeLocalOpenApiSpecForSpec(data, "linked/swagger.json"),
+				loadOpenApiSpecFile(siteDir, "linked/swagger.json"),
 			).toBeUndefined();
 		});
 	});
@@ -929,9 +876,8 @@ describe("DoculaBuilder - API", () => {
 		});
 
 		it("renders without a parsed spec when a local spec is missing and not remote", async () => {
-			// Local (non-remote) url whose file does not exist: getSafeLocalOpenApiSpec
-			// returns undefined and `isRemoteUrl` is false, so the else-if at L178 is
-			// taken on its false branch and apiSpec stays undefined.
+			// The spec has no local file and its URL is not remote, so the page has
+			// no parsed spec.
 			const ecto = new Ecto();
 			const data = {
 				...defaultPathFields,
