@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { Hashery } from "hashery";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DoculaBuilder } from "../src/builder.js";
+import { DoculaBuilder, type DoculaData } from "../src/builder.js";
 import {
 	hasAssetsChanged,
 	hashAssetAndCheckSkip,
@@ -856,6 +856,27 @@ describe("security path confinement", () => {
 		const builder = new DoculaBuilder(options);
 		await builder.build();
 		expect(fs.existsSync(path.join(output, "index.html"))).toBe(true);
+	});
+
+	it("does not copy a site file that is a symbolic link at write time", async () => {
+		const sitePath = makeTempDir("source-link-site");
+		const output = makeTempDir("source-link-output");
+		const outsideFile = path.join(makeTempDir("source-link-out"), "robots.txt");
+		fs.writeFileSync(outsideFile, "OUTSIDE");
+		fs.symlinkSync(outsideFile, path.join(sitePath, "robots.txt"));
+
+		// The site data comes from a load before the file became a link.
+		const builder = new DoculaBuilder(makeOptions(sitePath, output));
+		await expect(
+			builder.buildRobotsPage({
+				sitePath,
+				output,
+				hasRobotsTxt: true,
+			} as DoculaData),
+		).rejects.toThrow(
+			"Source is not a regular file inside the site folder: robots.txt",
+		);
+		expect(fs.existsSync(path.join(output, "robots.txt"))).toBe(false);
 	});
 
 	it("returns no hashes for a symbolic-link source root", () => {

@@ -3,7 +3,6 @@ import type { DoculaOutputFile } from "./builder-output.js";
 import {
 	buildAbsoluteSiteUrl,
 	escapeXml,
-	isConfinedRegularFile,
 	normalizePathForUrl,
 	summarizeMarkdown,
 } from "./builder-utils.js";
@@ -284,11 +283,10 @@ export function renderFeedPage(data: DoculaData): DoculaOutputFile[] {
 	return [{ path: "feed.xml", content: xml }];
 }
 
-export function renderRobotsPage(options: DoculaOptions): DoculaOutputFile[] {
-	const siteRobotsPath = `${options.sitePath}/robots.txt`;
+export function renderRobotsPage(data: DoculaData): DoculaOutputFile[] {
 	return [
-		isConfinedRegularFile(siteRobotsPath, options.sitePath)
-			? { path: "robots.txt", source: siteRobotsPath }
+		data.hasRobotsTxt
+			? { path: "robots.txt", source: "robots.txt" }
 			: { path: "robots.txt", content: "User-agent: *\nDisallow:" },
 	];
 }

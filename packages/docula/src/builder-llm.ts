@@ -1,10 +1,5 @@
 import { Writr, type WritrOptions } from "writr";
-import {
-	getSafeLocalOpenApiSpec,
-	getSafeLocalOpenApiSpecForSpec,
-	resolveOpenApiSpecUrl,
-	resolveSpecUrl,
-} from "./builder-api.js";
+import { resolveOpenApiSpecUrl, resolveSpecUrl } from "./builder-api.js";
 import type { DoculaOutputFile } from "./builder-output.js";
 import {
 	buildAbsoluteSiteUrl,
@@ -161,12 +156,11 @@ export async function generateLlmsFullContent(
 			lines.push(`### ${spec.name}`);
 			lines.push("");
 
-			const localSpec = await getSafeLocalOpenApiSpecForSpec(data, spec.url);
-			if (localSpec) {
-				lines.push(`OpenAPI Spec Source: ${toPosixPath(localSpec.sourcePath)}`);
+			if (spec.file) {
+				lines.push(`OpenAPI Spec Source: ${toPosixPath(spec.file.realPath)}`);
 				lines.push("");
 				/* v8 ignore next -- @preserve */
-				lines.push(localSpec.content || "_No content_");
+				lines.push(spec.file.content || "_No content_");
 				/* v8 ignore next 3 -- @preserve */
 			} else {
 				/* v8 ignore next -- @preserve */
@@ -176,14 +170,12 @@ export async function generateLlmsFullContent(
 	} else if (data.hasApi) {
 		lines.push("");
 
-		const localOpenApiSpec = await getSafeLocalOpenApiSpec(data);
-		if (localOpenApiSpec) {
-			lines.push(
-				`OpenAPI Spec Source: ${toPosixPath(localOpenApiSpec.sourcePath)}`,
-			);
+		const specFile = data.openApiSpecs?.[0]?.file;
+		if (specFile) {
+			lines.push(`OpenAPI Spec Source: ${toPosixPath(specFile.realPath)}`);
 			lines.push("");
 			/* v8 ignore next -- @preserve */
-			lines.push(localOpenApiSpec.content || "_No content_");
+			lines.push(specFile.content || "_No content_");
 		} else {
 			const openApiSpecUrl = resolveOpenApiSpecUrl(data);
 			if (openApiSpecUrl) {

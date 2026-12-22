@@ -86,7 +86,7 @@ import {
 } from "./github.js";
 import { DoculaOptions } from "./options.js";
 import type { DoculaSiteFiles } from "./site-files.js";
-import { loadSiteFiles } from "./site-loader.js";
+import { loadOpenApiSpecFile, loadSiteFiles } from "./site-loader.js";
 import { resolveTemplatePath } from "./template-resolver.js";
 import type {
 	BuildManifest,
@@ -245,6 +245,7 @@ export class DoculaBuilder {
 			githubPath: this.options.githubPath,
 			sections: this.options.sections,
 			hasReadme: siteReadmeExists || autoReadmeResult !== undefined,
+			hasRobotsTxt: siteFiles.has("robots.txt"),
 			readmeContent: autoReadmeResult?.content,
 			siteReadmeContent,
 			announcementContent: siteFiles.get("announcement.md")?.content,
@@ -382,6 +383,14 @@ export class DoculaBuilder {
 				const bOrder = b.order ?? Number.MAX_SAFE_INTEGER;
 				return aOrder - bOrder;
 			});
+		}
+
+		// Read the local spec files
+		for (const spec of doculaData.openApiSpecs ?? []) {
+			const file = loadOpenApiSpecFile(this.options.sitePath, spec.url);
+			if (file) {
+				spec.file = file;
+			}
 		}
 
 		// Get data from github
@@ -538,7 +547,7 @@ export class DoculaBuilder {
 		this._console.fileBuilt("sitemap.xml");
 
 		// Build the robots.txt (/robots.txt)
-		await this.buildRobotsPage(this.options);
+		await this.buildRobotsPage(doculaData);
 		this._console.fileBuilt("robots.txt");
 
 		// Build the RSS feed (/feed.xml)
@@ -1057,38 +1066,38 @@ export class DoculaBuilder {
 		return result;
 	}
 
-	public async buildRobotsPage(options: DoculaOptions): Promise<void> {
-		await writeOutputFiles(options.output, renderRobotsPage(options));
+	public async buildRobotsPage(data: DoculaData): Promise<void> {
+		await writeOutputFiles(data, renderRobotsPage(data));
 	}
 
 	public async buildSiteMapPage(data: DoculaData): Promise<void> {
-		await writeOutputFiles(data.output, renderSiteMapPage(data, this._options));
+		await writeOutputFiles(data, renderSiteMapPage(data, this._options));
 	}
 
 	public async buildFeedPage(data: DoculaData): Promise<void> {
-		await writeOutputFiles(data.output, renderFeedPage(data));
+		await writeOutputFiles(data, renderFeedPage(data));
 	}
 
 	public async buildChangelogFeedJson(data: DoculaData): Promise<void> {
-		await writeOutputFiles(data.output, renderChangelogFeedJson(data));
+		await writeOutputFiles(data, renderChangelogFeedJson(data));
 	}
 
 	public async buildChangelogLatestFeedJson(data: DoculaData): Promise<void> {
 		await writeOutputFiles(
-			data.output,
+			data,
 			renderChangelogLatestFeedJson(data, this._options),
 		);
 	}
 
 	public async buildLlmsFiles(data: DoculaData): Promise<void> {
 		await writeOutputFiles(
-			data.output,
+			data,
 			await renderLlmsFiles(this._options, this._console, data),
 		);
 	}
 
 	public async buildSearchIndex(data: DoculaData): Promise<void> {
-		await writeOutputFiles(data.output, renderSearchIndex(this._console, data));
+		await writeOutputFiles(data, renderSearchIndex(this._console, data));
 	}
 
 	public resolveOpenGraphData(
@@ -1116,7 +1125,7 @@ export class DoculaBuilder {
 	}
 
 	public async buildIndexPage(data: DoculaData): Promise<void> {
-		await writeOutputFiles(data.output, await this.renderIndexPage(data));
+		await writeOutputFiles(data, await this.renderIndexPage(data));
 	}
 
 	private async renderIndexPage(data: DoculaData): Promise<DoculaOutputFile[]> {
@@ -1152,7 +1161,7 @@ export class DoculaBuilder {
 	}
 
 	public async buildDocsHomePage(data: DoculaData): Promise<void> {
-		await writeOutputFiles(data.output, await this.renderDocsHomePage(data));
+		await writeOutputFiles(data, await this.renderDocsHomePage(data));
 	}
 
 	private async renderDocsHomePage(
@@ -1220,7 +1229,7 @@ export class DoculaBuilder {
 	}
 
 	public async buildDocsPages(data: DoculaData): Promise<void> {
-		await writeOutputFiles(data.output, await this.renderDocsPages(data));
+		await writeOutputFiles(data, await this.renderDocsPages(data));
 	}
 
 	private async renderDocsPages(data: DoculaData): Promise<DoculaOutputFile[]> {
@@ -1264,21 +1273,15 @@ export class DoculaBuilder {
 	}
 
 	public async buildApiPage(data: DoculaData): Promise<void> {
-		await writeOutputFiles(data.output, await renderApiPage(this._ecto, data));
+		await writeOutputFiles(data, await renderApiPage(this._ecto, data));
 	}
 
 	public async buildAllApiPages(data: DoculaData): Promise<void> {
-		await writeOutputFiles(
-			data.output,
-			await renderAllApiPages(this._ecto, data),
-		);
+		await writeOutputFiles(data, await renderAllApiPages(this._ecto, data));
 	}
 
 	public async buildApiHomePage(data: DoculaData): Promise<void> {
-		await writeOutputFiles(
-			data.output,
-			await renderApiHomePage(this._ecto, data),
-		);
+		await writeOutputFiles(data, await renderApiHomePage(this._ecto, data));
 	}
 
 	public getChangelogEntries(files: DoculaSiteFiles): DoculaChangelogEntry[] {
@@ -1309,14 +1312,14 @@ export class DoculaBuilder {
 
 	public async buildChangelogPage(data: DoculaData): Promise<void> {
 		await writeOutputFiles(
-			data.output,
+			data,
 			await renderChangelogPage(this._ecto, this._options, data),
 		);
 	}
 
 	public async buildChangelogEntryPages(data: DoculaData): Promise<void> {
 		await writeOutputFiles(
-			data.output,
+			data,
 			await renderChangelogEntryPages(this._ecto, data),
 		);
 	}

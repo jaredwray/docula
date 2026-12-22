@@ -1,17 +1,11 @@
-import fs from "node:fs";
-import path from "node:path";
 import type { Ecto } from "ecto";
 import { Writr, type WritrOptions } from "writr";
 import { type ApiSpecData, parseOpenApiSpec } from "./api-parser.js";
 import { type DoculaOutputFile, toOutputPath } from "./builder-output.js";
 import { resolveJsonLd, resolveOpenGraphData } from "./builder-seo.js";
-import {
-	buildAbsoluteSiteUrl,
-	isPathWithinBasePath,
-	isRemoteUrl,
-} from "./builder-utils.js";
+import { buildAbsoluteSiteUrl, isRemoteUrl } from "./builder-utils.js";
 import { safeFetch } from "./safe-fetch.js";
-import type { DoculaData } from "./types.js";
+import type { DoculaData, DoculaOpenApiSpecEntry } from "./types.js";
 
 const writrOptions: WritrOptions = {
 	throwOnEmitError: false,
@@ -32,93 +26,6 @@ export function resolveOpenApiSpecUrl(data: DoculaData): string | undefined {
 	return buildAbsoluteSiteUrl(data.siteUrl, normalizedPath);
 }
 
-/* v8 ignore next 6 -- @preserve */
-export function resolveLocalOpenApiPath(data: DoculaData): string | undefined {
-	const specUrl = data.openApiSpecs?.[0]?.url;
-	if (!specUrl) {
-		return undefined;
-	}
-
-	return resolveLocalOpenApiPathForSpec(data, specUrl);
-}
-
-export async function getSafeLocalOpenApiSpec(
-	data: DoculaData,
-): Promise<{ sourcePath: string; content: string } | undefined> {
-	const specUrl = data.openApiSpecs?.[0]?.url;
-	if (!specUrl) {
-		return undefined;
-	}
-
-	return getSafeLocalOpenApiSpecForSpec(data, specUrl);
-}
-
-export function resolveLocalOpenApiPathForSpec(
-	data: DoculaData,
-	specUrl: string,
-): string | undefined {
-	if (isRemoteUrl(specUrl)) {
-		return undefined;
-	}
-
-	const urlWithoutQuery = specUrl.split(/[?#]/)[0];
-	/* v8 ignore next 3 -- @preserve */
-	if (!urlWithoutQuery) {
-		return undefined;
-	}
-
-	const normalizedPath = urlWithoutQuery.startsWith("/")
-		? urlWithoutQuery.slice(1)
-		: urlWithoutQuery;
-	return path.join(data.sitePath, normalizedPath);
-}
-
-export async function getSafeLocalOpenApiSpecForSpec(
-	data: DoculaData,
-	specUrl: string,
-): Promise<{ sourcePath: string; content: string } | undefined> {
-	const localPath = resolveLocalOpenApiPathForSpec(data, specUrl);
-	if (!localPath) {
-		return undefined;
-	}
-
-	const resolvedSitePath = path.resolve(data.sitePath);
-	const resolvedLocalPath = path.resolve(localPath);
-
-	if (!isPathWithinBasePath(resolvedLocalPath, resolvedSitePath)) {
-		return undefined;
-	}
-
-	let localStats: fs.Stats;
-	try {
-		localStats = await fs.promises.lstat(resolvedLocalPath);
-		/* v8 ignore next 3 -- @preserve */
-	} catch {
-		return undefined;
-	}
-
-	if (!localStats.isFile() || localStats.isSymbolicLink()) {
-		return undefined;
-	}
-
-	let realSitePath: string;
-	let realLocalPath: string;
-	try {
-		realSitePath = await fs.promises.realpath(resolvedSitePath);
-		realLocalPath = await fs.promises.realpath(resolvedLocalPath);
-	} catch {
-		/* v8 ignore next -- realpath only throws on ENOENT/race after a successful lstat; defensive -- @preserve */
-		return undefined;
-	}
-
-	if (!isPathWithinBasePath(realLocalPath, realSitePath)) {
-		return undefined;
-	}
-
-	const content = (await fs.promises.readFile(realLocalPath, "utf8")).trim();
-	return { sourcePath: realLocalPath, content };
-}
-
 export function resolveSpecUrl(data: DoculaData, specUrl: string): string {
 	if (isRemoteUrl(specUrl)) {
 		return specUrl;
@@ -129,17 +36,15 @@ export function resolveSpecUrl(data: DoculaData, specUrl: string): string {
 }
 
 async function parseAndRenderSpec(
-	data: DoculaData,
-	specUrl: string,
+	spec: DoculaOpenApiSpecEntry,
 ): Promise<ApiSpecData | undefined> {
 	let apiSpec: ApiSpecData | undefined;
-	const localSpec = await getSafeLocalOpenApiSpecForSpec(data, specUrl);
-	if (localSpec) {
-		apiSpec = parseOpenApiSpec(localSpec.content);
+	if (spec.file) {
+		apiSpec = parseOpenApiSpec(spec.file.content);
 		/* v8 ignore next 9 -- @preserve */
-	} else if (isRemoteUrl(specUrl)) {
+	} else if (isRemoteUrl(spec.url)) {
 		try {
-			const response = await safeFetch(specUrl);
+			const response = await safeFetch(spec.url);
 			const specContent = await response.text();
 			apiSpec = parseOpenApiSpec(specContent);
 		} catch {
@@ -196,18 +101,16 @@ async function renderCombinedApi(
 		specUrl: string;
 	}> = [];
 	for (const spec of specs) {
-		// Use the safe spec resolver to validate the path (prevents traversal/symlink attacks)
-		const safeSpec = await getSafeLocalOpenApiSpecForSpec(data, spec.url);
-		if (safeSpec) {
+		if (spec.file) {
 			// Derive the output directory from the URL's parent path
 			const urlDir = spec.url.replace(/[?#].*$/, "").replace(/\/[^/]+$/, "");
 			specFiles.push({
 				path: toOutputPath(urlDir, "swagger.json"),
-				source: safeSpec.sourcePath,
+				source: spec.file.path,
 			});
 		}
 
-		const apiSpec = await parseAndRenderSpec(data, spec.url);
+		const apiSpec = await parseAndRenderSpec(spec);
 		apiSpecs.push({
 			specName: spec.name,
 			apiSpec,

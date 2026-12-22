@@ -1,10 +1,8 @@
 import fs from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DoculaBuilder, type DoculaData } from "../src/builder.js";
-import { getSafeLocalOpenApiSpec } from "../src/builder-api.js";
-import * as builderUtils from "../src/builder-utils.js";
 import { DoculaOptions } from "../src/options.js";
-import { loadSiteFiles } from "../src/site-loader.js";
+import { loadOpenApiSpecFile, loadSiteFiles } from "../src/site-loader.js";
 import {
 	cleanupAfterEachBuildOnly,
 	makeTempDir,
@@ -106,7 +104,16 @@ describe("DoculaBuilder - LLM", () => {
 				sitePath: "test/fixtures/mega-page-site-no-home-page",
 				templatePath: "templates/modern",
 				output,
-				openApiSpecs: [{ name: "API Reference", url: "/api/swagger.json" }],
+				openApiSpecs: [
+					{
+						name: "API Reference",
+						url: "/api/swagger.json",
+						file: loadOpenApiSpecFile(
+							"test/fixtures/mega-page-site-no-home-page",
+							"/api/swagger.json",
+						),
+					},
+				],
 				hasApi: true,
 			};
 
@@ -247,109 +254,63 @@ describe("DoculaBuilder - LLM", () => {
 		});
 
 		it("should not read OpenAPI files outside sitePath", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
-			const sitePath = makeTempDir("llms-safe-openapi-site");
+			const root = makeTempDir("llms-safe-openapi");
+			const sitePath = `${root}/site`;
 			const output = makeTempDir("llms-safe-openapi-output");
-			const externalSpecPath = `${makeTempDir("llms-safe-openapi-external")}/external.json`;
 			const externalMarker = "external-openapi-should-not-be-read";
-			const data: DoculaData = {
-				...defaultPathFields,
-				siteUrl: "http://foo.com",
-				siteTitle: "docula",
-				siteDescription: "Beautiful Website for Your Projects",
-				sitePath,
-				templatePath: "test/fixtures/template-example",
-				output,
-				openApiSpecs: [
-					{
-						name: "API Reference",
-						url: "../temp-llms-safe-openapi-external.json",
-					},
-				],
-				hasApi: true,
-			};
-
-			await fs.promises.rm(sitePath, { recursive: true, force: true });
-			await fs.promises.rm(output, { recursive: true, force: true });
-			await fs.promises.rm(externalSpecPath, { recursive: true, force: true });
-			await fs.promises.mkdir(sitePath, { recursive: true });
-			await fs.promises.writeFile(
-				externalSpecPath,
+			fs.mkdirSync(sitePath);
+			fs.writeFileSync(`${sitePath}/README.md`, "# Site\n\nHome page.\n");
+			fs.writeFileSync(
+				`${root}/external.json`,
 				`{"openapi":"3.0.0","info":{"title":"${externalMarker}"}}`,
-				"utf8",
 			);
 
-			try {
-				await builder.buildLlmsFiles(data);
+			const builder = new DoculaBuilder(
+				Object.assign(new DoculaOptions(), {
+					quiet: true,
+					sitePath,
+					output,
+					siteUrl: "http://foo.com",
+					openApiUrl: "../external.json",
+				}),
+			);
+			await builder.build();
 
-				const llmsFull = await fs.promises.readFile(
-					`${output}/llms-full.txt`,
-					"utf8",
-				);
-				expect(llmsFull).toContain(
-					"OpenAPI Spec URL: http://foo.com/../temp-llms-safe-openapi-external.json",
-				);
-				expect(llmsFull).not.toContain(externalMarker);
-			} finally {
-				await fs.promises.rm(sitePath, { recursive: true, force: true });
-				await fs.promises.rm(output, { recursive: true, force: true });
-				await fs.promises.rm(externalSpecPath, {
-					recursive: true,
-					force: true,
-				});
-			}
+			const llmsFull = fs.readFileSync(`${output}/llms-full.txt`, "utf8");
+			expect(llmsFull).toContain(
+				"OpenAPI Spec URL: http://foo.com/../external.json",
+			);
+			expect(llmsFull).not.toContain(externalMarker);
 		});
 
 		it("should not read symbolic linked OpenAPI files", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
 			const sitePath = makeTempDir("llms-openapi-symlink-site");
 			const output = makeTempDir("llms-openapi-symlink-output");
-			const targetSpecPath = `${sitePath}/api/real-swagger.json`;
-			const symlinkSpecPath = `${sitePath}/api/swagger-link.json`;
 			const marker = "symlink-openapi-should-not-be-read";
-			const data: DoculaData = {
-				...defaultPathFields,
-				siteUrl: "http://foo.com",
-				siteTitle: "docula",
-				siteDescription: "Beautiful Website for Your Projects",
-				sitePath,
-				templatePath: "test/fixtures/template-example",
-				output,
-				openApiSpecs: [
-					{ name: "API Reference", url: "/api/swagger-link.json" },
-				],
-				hasApi: true,
-			};
-
-			await fs.promises.rm(sitePath, { recursive: true, force: true });
-			await fs.promises.rm(output, { recursive: true, force: true });
-			await fs.promises.mkdir(`${sitePath}/api`, { recursive: true });
-			await fs.promises.writeFile(
-				targetSpecPath,
+			fs.mkdirSync(`${sitePath}/api`);
+			fs.writeFileSync(`${sitePath}/README.md`, "# Site\n\nHome page.\n");
+			fs.writeFileSync(
+				`${sitePath}/api/real-swagger.json`,
 				`{"openapi":"3.0.0","info":{"title":"${marker}"}}`,
-				"utf8",
 			);
-			await fs.promises.symlink("real-swagger.json", symlinkSpecPath);
+			fs.symlinkSync("real-swagger.json", `${sitePath}/api/swagger-link.json`);
 
-			try {
-				await builder.buildLlmsFiles(data);
+			const builder = new DoculaBuilder(
+				Object.assign(new DoculaOptions(), {
+					quiet: true,
+					sitePath,
+					output,
+					siteUrl: "http://foo.com",
+					openApiUrl: "/api/swagger-link.json",
+				}),
+			);
+			await builder.build();
 
-				const llmsFull = await fs.promises.readFile(
-					`${output}/llms-full.txt`,
-					"utf8",
-				);
-				expect(llmsFull).toContain(
-					"OpenAPI Spec URL: http://foo.com/api/swagger-link.json",
-				);
-				expect(llmsFull).not.toContain(marker);
-			} finally {
-				await fs.promises.rm(sitePath, { recursive: true, force: true });
-				await fs.promises.rm(output, { recursive: true, force: true });
-			}
+			const llmsFull = fs.readFileSync(`${output}/llms-full.txt`, "utf8");
+			expect(llmsFull).toContain(
+				"OpenAPI Spec URL: http://foo.com/api/swagger-link.json",
+			);
+			expect(llmsFull).not.toContain(marker);
 		});
 
 		it("should include changelog landing and only latest 20 entries in llms.txt", async () => {
@@ -510,86 +471,6 @@ describe("DoculaBuilder - LLM", () => {
 			expect(llmsFull).toContain("# docula");
 			expect(llms).not.toContain(externalMarker);
 			expect(llmsFull).not.toContain(externalMarker);
-		});
-
-		it("should return undefined when OpenAPI realpath lookup fails", async () => {
-			const sitePath = makeTempDir("openapi-realpath-fail");
-			const output = makeTempDir("openapi-realpath-fail-output");
-
-			await fs.promises.rm(sitePath, { recursive: true, force: true });
-			await fs.promises.mkdir(`${sitePath}/api`, { recursive: true });
-			await fs.promises.writeFile(
-				`${sitePath}/api/swagger.json`,
-				'{"openapi":"3.0.0","info":{"title":"spec"}}',
-				"utf8",
-			);
-
-			vi.spyOn(fs.promises, "realpath").mockRejectedValue(
-				new Error("realpath failed"),
-			);
-
-			try {
-				const data: DoculaData = {
-					...defaultPathFields,
-					siteUrl: "http://foo.com",
-					siteTitle: "docula",
-					siteDescription: "Beautiful Website for Your Projects",
-					sitePath,
-					templatePath: "test/fixtures/template-example",
-					output,
-					openApiSpecs: [{ name: "API Reference", url: "/api/swagger.json" }],
-					hasApi: true,
-				};
-
-				const spec = await getSafeLocalOpenApiSpec(data);
-				expect(spec).toBeUndefined();
-			} finally {
-				await fs.promises.rm(sitePath, { recursive: true, force: true });
-				await fs.promises.rm(output, {
-					recursive: true,
-					force: true,
-				});
-			}
-		});
-
-		it("should return undefined when OpenAPI realpath escapes base path", async () => {
-			const sitePath = makeTempDir("openapi-realpath-escape");
-			const output = makeTempDir("openapi-realpath-escape-output");
-
-			await fs.promises.rm(sitePath, { recursive: true, force: true });
-			await fs.promises.mkdir(`${sitePath}/api`, { recursive: true });
-			await fs.promises.writeFile(
-				`${sitePath}/api/swagger.json`,
-				'{"openapi":"3.0.0","info":{"title":"spec"}}',
-				"utf8",
-			);
-
-			vi.spyOn(builderUtils, "isPathWithinBasePath")
-				.mockImplementationOnce(() => true)
-				.mockImplementationOnce(() => false);
-
-			try {
-				const data: DoculaData = {
-					...defaultPathFields,
-					siteUrl: "http://foo.com",
-					siteTitle: "docula",
-					siteDescription: "Beautiful Website for Your Projects",
-					sitePath,
-					templatePath: "test/fixtures/template-example",
-					output,
-					openApiSpecs: [{ name: "API Reference", url: "/api/swagger.json" }],
-					hasApi: true,
-				};
-
-				const spec = await getSafeLocalOpenApiSpec(data);
-				expect(spec).toBeUndefined();
-			} finally {
-				await fs.promises.rm(sitePath, { recursive: true, force: true });
-				await fs.promises.rm(output, {
-					recursive: true,
-					force: true,
-				});
-			}
 		});
 
 		it("should skip llms generation when enableLlmsTxt is false", async () => {

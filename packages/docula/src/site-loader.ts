@@ -1,6 +1,14 @@
 import fs from "node:fs";
-import { isConfinedDirectory, isConfinedRegularFile } from "./builder-utils.js";
+import path from "node:path";
+import {
+	isConfinedDirectory,
+	isConfinedRegularFile,
+	isPathWithinBasePath,
+	isRemoteUrl,
+	toPosixPath,
+} from "./builder-utils.js";
 import type { DoculaSiteFile, DoculaSiteFiles } from "./site-files.js";
+import type { DoculaOpenApiSpecFile } from "./types.js";
 
 /**
  * The text files that the build reads from the root of the site folder.
@@ -10,6 +18,7 @@ const rootFileNames = [
 	"announcement.md",
 	"llms.txt",
 	"llms-full.txt",
+	"robots.txt",
 ];
 
 /**
@@ -44,6 +53,36 @@ export function loadSiteFiles(sitePath: string): DoculaSiteFiles {
 	}
 
 	return files;
+}
+
+/**
+ * Read the local spec file that a spec URL names. The function returns
+ * `undefined` for a remote URL, for a symbolic link, and for a path that
+ * leaves the site folder.
+ */
+export function loadOpenApiSpecFile(
+	sitePath: string,
+	specUrl: string,
+): DoculaOpenApiSpecFile | undefined {
+	if (isRemoteUrl(specUrl)) {
+		return undefined;
+	}
+
+	const urlPath = specUrl.split(/[?#]/)[0].replace(/^\//, "");
+	const resolvedSitePath = path.resolve(sitePath);
+	const filePath = path.resolve(path.join(sitePath, urlPath));
+	if (
+		!isPathWithinBasePath(filePath, resolvedSitePath) ||
+		!isConfinedRegularFile(filePath, resolvedSitePath)
+	) {
+		return undefined;
+	}
+
+	return {
+		path: toPosixPath(path.relative(resolvedSitePath, filePath)),
+		realPath: fs.realpathSync(filePath),
+		content: fs.readFileSync(filePath, "utf8").trim(),
+	};
 }
 
 function loadMarkdownFiles(
