@@ -251,6 +251,16 @@ export function hasAssetsChanged(
 		}
 	}
 
+	// A file that is not in the public folder now can hide a different asset
+	for (const file of Object.keys(previousAssets)) {
+		if (
+			file.startsWith("public/") &&
+			!isConfinedRegularFile(path.join(sitePath, file), sitePath)
+		) {
+			return true;
+		}
+	}
+
 	// Check public folder
 	const publicPath = path.join(sitePath, "public");
 	if (fs.existsSync(publicPath)) {

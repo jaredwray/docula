@@ -1455,6 +1455,39 @@ describe("DoculaBuilder", () => {
 			expect(fs.existsSync(output)).toBe(false);
 		});
 
+		it.each([
+			{ source: "logo.svg", publicFile: "logo.svg" },
+			{ source: "README.md", publicFile: "index.html" },
+		])(
+			"should give public/$publicFile priority over $source in each build",
+			async ({ source, publicFile }) => {
+				const sitePath = makeTempDir("same-output-path");
+				const output = makeTempDir("same-output-path-output");
+				fs.mkdirSync(`${sitePath}/public`);
+				fs.writeFileSync(`${sitePath}/README.md`, "# Site");
+				fs.writeFileSync(`${sitePath}/${source}`, "FIRST");
+				fs.writeFileSync(`${sitePath}/public/${publicFile}`, "PUBLIC");
+				const builder = new DoculaBuilder(
+					Object.assign(new DoculaOptions(), { quiet: true, sitePath, output }),
+				);
+				const getOutput = () =>
+					fs.readFileSync(`${output}/${publicFile}`, "utf8");
+
+				await builder.build();
+				expect(getOutput()).toBe("PUBLIC");
+
+				// The other source changes, and the public file does not
+				fs.writeFileSync(`${sitePath}/${source}`, "SECOND");
+				await builder.build();
+				expect(getOutput()).toBe("PUBLIC");
+
+				// Only the other source gives the output file now
+				fs.rmSync(`${sitePath}/public/${publicFile}`);
+				await builder.build();
+				expect(getOutput()).toContain("SECOND");
+			},
+		);
+
 		it("should skip unchanged asset copies", async () => {
 			const sitePath = makeTempDir("diff-build-asset-skip");
 			const output = `${sitePath}/dist`;
@@ -1866,6 +1899,34 @@ describe("DoculaBuilder", () => {
 				console.log = consoleLog;
 			}
 		});
+
+		it.each(["docs", "changelog"])(
+			"should not copy its own output when the output is inside %s",
+			async (folder) => {
+				const sitePath = makeTempDir("nested-output");
+				const output = `${sitePath}/${folder}/dist`;
+				fs.mkdirSync(`${sitePath}/docs`);
+				fs.mkdirSync(`${sitePath}/changelog/images`, { recursive: true });
+				fs.writeFileSync(`${sitePath}/logo.svg`, "<svg/>");
+				fs.writeFileSync(`${sitePath}/docs/guide.md`, "See dist/logo.svg");
+				fs.writeFileSync(`${sitePath}/changelog/images/new.png`, "PNG");
+				const builder = new DoculaBuilder(
+					Object.assign(new DoculaOptions(), { quiet: true, sitePath, output }),
+				);
+				const listOutput = () =>
+					fs.readdirSync(output, { recursive: true }).sort();
+
+				await builder.build();
+				const firstOutput = listOutput();
+				expect(firstOutput).toContain(
+					path.join("changelog", "images", "new.png"),
+				);
+
+				fs.writeFileSync(`${sitePath}/docs/guide.md`, "Read dist/logo.svg");
+				await builder.build();
+				expect(listOutput()).toEqual(firstOutput);
+			},
+		);
 
 		it("should skip output when it is inside public folder to prevent recursive copy", async () => {
 			// Create a temporary site with public folder where output is inside public
