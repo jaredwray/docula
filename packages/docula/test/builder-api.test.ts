@@ -5,19 +5,25 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DoculaBuilder, type DoculaData } from "../src/builder.js";
 import {
 	renderAllApiPages,
+	renderApiHomePage,
 	resolveOpenApiSpecUrl,
 } from "../src/builder-api.js";
+import { renderSiteMapPage } from "../src/builder-seo.js";
 import { DoculaOptions } from "../src/options.js";
 import { safeFetch } from "../src/safe-fetch.js";
 import { loadOpenApiSpecFile } from "../src/site-loader.js";
 import { createTemplateRenderer } from "../src/template-engine.js";
+import { selectTemplates } from "../src/template-files.js";
+import { loadTemplateFiles } from "../src/template-loader.js";
 import githubMockContributors from "./fixtures/data-mocks/github-contributors.json";
 import githubMockReleases from "./fixtures/data-mocks/github-releases.json";
 import {
 	cleanupAfterEach,
 	cloneFixture,
+	getFileText,
 	makeTempDir,
 	setupGithubMock,
+	templateRenderer,
 } from "./test-helpers.js";
 
 vi.mock("@cacheable/net");
@@ -44,9 +50,6 @@ describe("DoculaBuilder - API", () => {
 
 	describe("Docula Builder - OpenAPI API Documentation", () => {
 		it("should build the API page when openApiUrl is configured", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
 			const data: DoculaData = {
 				...defaultPathFields,
 				siteUrl: "http://foo.com",
@@ -54,7 +57,7 @@ describe("DoculaBuilder - API", () => {
 				siteDescription: "Beautiful Website for Your Projects",
 				sitePath: cloneFixture("test/fixtures/single-page-site"),
 				templatePath: "templates/classic",
-				output: makeTempDir("api-test"),
+				output: "",
 				openApiSpecs: [
 					{
 						name: "API Reference",
@@ -68,97 +71,15 @@ describe("DoculaBuilder - API", () => {
 				},
 			};
 
-			if (fs.existsSync(data.output)) {
-				await fs.promises.rm(data.output, { recursive: true });
-			}
-
-			try {
-				await builder.buildApiPage(data);
-				const apiPage = await fs.promises.readFile(
-					`${data.output}/api/index.html`,
-					"utf8",
-				);
-				expect(apiPage).toContain("API Reference");
-				expect(apiPage).toContain("docula");
-			} finally {
-				if (fs.existsSync(data.output)) {
-					await fs.promises.rm(data.output, { recursive: true });
-				}
-			}
+			const apiPage = getFileText(
+				await renderAllApiPages(templateRenderer(data.templatePath), data),
+				"api/index.html",
+			);
+			expect(apiPage).toContain("API Reference");
+			expect(apiPage).toContain("docula");
 		});
 
-		it("should not build API page when openApiUrl is not configured", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
-			const data: DoculaData = {
-				...defaultPathFields,
-				siteUrl: "http://foo.com",
-				siteTitle: "docula",
-				siteDescription: "Beautiful Website for Your Projects",
-				sitePath: cloneFixture("test/fixtures/single-page-site"),
-				templatePath: "templates/classic",
-				output: makeTempDir("api-test-no-url"),
-				templates: {
-					home: "home.hbs",
-				},
-			};
-
-			if (fs.existsSync(data.output)) {
-				await fs.promises.rm(data.output, { recursive: true });
-			}
-
-			try {
-				await builder.buildApiPage(data);
-				expect(fs.existsSync(`${data.output}/api/index.html`)).toBe(false);
-			} finally {
-				if (fs.existsSync(data.output)) {
-					await fs.promises.rm(data.output, { recursive: true });
-				}
-			}
-		});
-
-		it("should not build API page when api template is not configured", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
-			const data: DoculaData = {
-				...defaultPathFields,
-				siteUrl: "http://foo.com",
-				siteTitle: "docula",
-				siteDescription: "Beautiful Website for Your Projects",
-				sitePath: cloneFixture("test/fixtures/single-page-site"),
-				templatePath: "templates/classic",
-				output: makeTempDir("api-test-no-template"),
-				openApiSpecs: [
-					{
-						name: "API Reference",
-						url: "https://petstore.swagger.io/v2/swagger.json",
-					},
-				],
-				templates: {
-					home: "home.hbs",
-				},
-			};
-
-			if (fs.existsSync(data.output)) {
-				await fs.promises.rm(data.output, { recursive: true });
-			}
-
-			try {
-				await builder.buildApiPage(data);
-				expect(fs.existsSync(`${data.output}/api/index.html`)).toBe(false);
-			} finally {
-				if (fs.existsSync(data.output)) {
-					await fs.promises.rm(data.output, { recursive: true });
-				}
-			}
-		});
-
-		it("should include /api in sitemap when openApiUrl and api template are configured", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
+		it("should include /api in sitemap when openApiUrl and api template are configured", () => {
 			const data: DoculaData = {
 				...defaultPathFields,
 				siteUrl: "http://foo.com",
@@ -166,7 +87,7 @@ describe("DoculaBuilder - API", () => {
 				siteDescription: "Beautiful Website for Your Projects",
 				sitePath: "test/fixtures/single-page-site",
 				templatePath: "templates/classic",
-				output: makeTempDir("sitemap-api-test"),
+				output: "",
 				openApiSpecs: [
 					{
 						name: "API Reference",
@@ -180,28 +101,14 @@ describe("DoculaBuilder - API", () => {
 				},
 			};
 
-			if (fs.existsSync(data.output)) {
-				await fs.promises.rm(data.output, { recursive: true });
-			}
-
-			try {
-				await builder.buildSiteMapPage(data);
-				const sitemap = await fs.promises.readFile(
-					`${data.output}/sitemap.xml`,
-					"utf8",
-				);
-				expect(sitemap).toContain("<loc>http://foo.com/api</loc>");
-			} finally {
-				if (fs.existsSync(data.output)) {
-					await fs.promises.rm(data.output, { recursive: true });
-				}
-			}
+			const sitemap = getFileText(
+				renderSiteMapPage(data, new DoculaOptions()),
+				"sitemap.xml",
+			);
+			expect(sitemap).toContain("<loc>http://foo.com/api</loc>");
 		});
 
-		it("should not include /api in sitemap when openApiUrl is configured but api template is missing", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
+		it("should not include /api in sitemap when openApiUrl is configured but api template is missing", () => {
 			const data: DoculaData = {
 				...defaultPathFields,
 				siteUrl: "http://foo.com",
@@ -209,7 +116,7 @@ describe("DoculaBuilder - API", () => {
 				siteDescription: "Beautiful Website for Your Projects",
 				sitePath: "test/fixtures/single-page-site",
 				templatePath: "templates/classic",
-				output: makeTempDir("sitemap-no-api-test"),
+				output: "",
 				openApiSpecs: [
 					{
 						name: "API Reference",
@@ -221,41 +128,26 @@ describe("DoculaBuilder - API", () => {
 				},
 			};
 
-			if (fs.existsSync(data.output)) {
-				await fs.promises.rm(data.output, { recursive: true });
-			}
-
-			try {
-				await builder.buildSiteMapPage(data);
-				const sitemap = await fs.promises.readFile(
-					`${data.output}/sitemap.xml`,
-					"utf8",
-				);
-				expect(sitemap).not.toContain("<loc>http://foo.com/api</loc>");
-			} finally {
-				if (fs.existsSync(data.output)) {
-					await fs.promises.rm(data.output, { recursive: true });
-				}
-			}
+			const sitemap = getFileText(
+				renderSiteMapPage(data, new DoculaOptions()),
+				"sitemap.xml",
+			);
+			expect(sitemap).not.toContain("<loc>http://foo.com/api</loc>");
 		});
 
-		it("should get api template when template directory has api.hbs", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
-			const templateData = await builder.getTemplates(
-				"templates/classic",
+		it("should get api template when template directory has api.hbs", () => {
+			const templateData = selectTemplates(
+				loadTemplateFiles("templates/classic"),
+				false,
 				false,
 			);
 			expect(templateData.api).toBe("api.hbs");
 		});
 
-		it("should not get api template when template directory lacks api.hbs", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
-			const templateData = await builder.getTemplates(
-				"test/fixtures/template-example/",
+		it("should not get api template when template directory lacks api.hbs", () => {
+			const templateData = selectTemplates(
+				loadTemplateFiles("test/fixtures/template-example/"),
+				false,
 				false,
 			);
 			expect(templateData.api).toBeUndefined();
@@ -266,7 +158,7 @@ describe("DoculaBuilder - API", () => {
 			options.sitePath = cloneFixture("../../site");
 			options.output = makeTempDir("build-api-test");
 			options.openApiUrl = "https://petstore.swagger.io/v2/swagger.json";
-			const builder = new DoculaBuilder(options, { quiet: true });
+			const builder = new DoculaBuilder(options);
 			builder.console.quiet = false;
 			const consoleLog = console.log;
 			let consoleMessage = "";
@@ -304,7 +196,7 @@ describe("DoculaBuilder - API", () => {
 				options.output = makeTempDir(`build-api-home-button-${template}`);
 				options.openApiUrl = "https://petstore.swagger.io/v2/swagger.json";
 
-				const builder = new DoculaBuilder(options, { quiet: true });
+				const builder = new DoculaBuilder(options);
 
 				try {
 					await builder.build();
@@ -336,7 +228,7 @@ describe("DoculaBuilder - API", () => {
 			options.output = makeTempDir("build-api-home-no-template-button");
 			options.openApiUrl = "https://petstore.swagger.io/v2/swagger.json";
 
-			const builder = new DoculaBuilder(options, { quiet: true });
+			const builder = new DoculaBuilder(options);
 
 			vi.mocked(safeFetch).mockClear();
 
@@ -368,7 +260,7 @@ describe("DoculaBuilder - API", () => {
 			options.quiet = true;
 			options.sitePath = tempSitePath;
 			options.output = makeTempDir("build-api-autodetect");
-			const builder = new DoculaBuilder(options, { quiet: true });
+			const builder = new DoculaBuilder(options);
 
 			try {
 				await builder.build();
@@ -386,7 +278,7 @@ describe("DoculaBuilder - API", () => {
 		});
 	});
 
-	describe("Docula Builder - buildApiHomePage", () => {
+	describe("Docula Builder - API Home Page", () => {
 		it("should render API page as index.html when no README and no docs", async () => {
 			const tempSitePath = cloneFixture(
 				"test/fixtures/api-only-site",
@@ -397,7 +289,7 @@ describe("DoculaBuilder - API", () => {
 			options.output = makeTempDir("api-home-test");
 			options.sitePath = tempSitePath;
 			options.autoReadme = false;
-			const builder = new DoculaBuilder(options, { quiet: true });
+			const builder = new DoculaBuilder(options);
 
 			try {
 				await builder.build();
@@ -412,24 +304,31 @@ describe("DoculaBuilder - API", () => {
 			}
 		});
 
-		it("should throw error when no API template or openApiUrl found", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
-			const data: DoculaData = {
-				...defaultPathFields,
-				siteUrl: "http://foo.com",
-				siteTitle: "docula",
-				siteDescription: "Beautiful Website for Your Projects",
-				sitePath: "test/fixtures/empty-site",
-				templatePath: "test/fixtures/template-example",
-				output: makeTempDir("api-home-error-test"),
-			};
+		it.each([
+			{ missing: "spec", values: { templates: { api: "api.hbs" } } },
+			{
+				missing: "API template",
+				values: { openApiSpecs: [{ name: "API", url: "/api/swagger.json" }] },
+			},
+		])(
+			"should throw error when the site has no $missing",
+			async ({ values }) => {
+				const data: DoculaData = {
+					...defaultPathFields,
+					siteUrl: "http://foo.com",
+					siteTitle: "docula",
+					siteDescription: "Beautiful Website for Your Projects",
+					sitePath: "test/fixtures/empty-site",
+					templatePath: "test/fixtures/template-example",
+					output: "",
+					...values,
+				};
 
-			await expect(builder.renderApiContent(data)).rejects.toThrow(
-				"No API template or openApiUrl found",
-			);
-		});
+				await expect(
+					renderApiHomePage(templateRenderer(data.templatePath), data),
+				).rejects.toThrow("No API template or openApiUrl found");
+			},
+		);
 	});
 
 	describe("Docula Builder - Multiple OpenAPI Specs", () => {
@@ -463,7 +362,7 @@ describe("DoculaBuilder - API", () => {
 				{ name: "Users API", url: "users/swagger.json" },
 			];
 
-			const builder = new DoculaBuilder(options, { quiet: true });
+			const builder = new DoculaBuilder(options);
 
 			try {
 				await builder.build();
@@ -498,7 +397,7 @@ describe("DoculaBuilder - API", () => {
 			options.sitePath = tempSitePath;
 			options.output = makeTempDir("build-multi-api-autodetect");
 
-			const builder = new DoculaBuilder(options, { quiet: true });
+			const builder = new DoculaBuilder(options);
 
 			try {
 				await builder.build();
@@ -635,7 +534,7 @@ describe("DoculaBuilder - API", () => {
 				{ name: "Users API", url: "users/swagger.json" },
 			];
 
-			const builder = new DoculaBuilder(options, { quiet: true });
+			const builder = new DoculaBuilder(options);
 
 			try {
 				await builder.build();
@@ -699,7 +598,7 @@ describe("DoculaBuilder - API", () => {
 				},
 			];
 
-			const builder = new DoculaBuilder(options, { quiet: true });
+			const builder = new DoculaBuilder(options);
 
 			try {
 				await builder.build();
@@ -762,7 +661,7 @@ describe("DoculaBuilder - API", () => {
 				},
 			];
 
-			const builder = new DoculaBuilder(options, { quiet: true });
+			const builder = new DoculaBuilder(options);
 
 			try {
 				await builder.build();

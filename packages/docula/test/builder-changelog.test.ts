@@ -3,16 +3,29 @@ import { CacheableNet } from "@cacheable/net";
 import { Hashery } from "hashery";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DoculaBuilder, type DoculaData } from "../src/builder.js";
+import {
+	getChangelogEntries,
+	getReleasesAsChangelogEntries,
+	renderChangelogEntryPages,
+	renderChangelogFeedJson,
+	renderChangelogLatestFeedJson,
+	renderChangelogPage,
+} from "../src/builder-changelog.js";
+import { renderSiteMapPage } from "../src/builder-seo.js";
 import { DoculaOptions } from "../src/options.js";
 import { loadSiteFiles } from "../src/site-loader.js";
+import { selectTemplates } from "../src/template-files.js";
+import { loadTemplateFiles } from "../src/template-loader.js";
 import githubMockContributors from "./fixtures/data-mocks/github-contributors.json";
 import githubMockReleases from "./fixtures/data-mocks/github-releases.json";
 import {
 	cleanupAfterEachBuildOnly,
 	cloneFixture,
+	getFileText,
 	getSiteChangelogEntry,
 	makeTempDir,
 	setupGithubMock,
+	templateRenderer,
 } from "./test-helpers.js";
 
 const _testHash = new Hashery();
@@ -33,6 +46,21 @@ const defaultPathFields = {
 	apiUrl: "/api",
 	changelogUrl: "/changelog",
 };
+
+/**
+ * Give the changelog entry of one GitHub release.
+ */
+function getReleaseEntry(release: Record<string, unknown>) {
+	const [entry] = getReleasesAsChangelogEntries([release], new DoculaOptions());
+	return entry;
+}
+
+/**
+ * Give the preview that a changelog entry has for this Markdown text.
+ */
+function getPreview(markdown: string): string {
+	return getReleaseEntry({ tag_name: "v1.0.0", body: markdown }).preview;
+}
 
 describe("DoculaBuilder - Changelog", () => {
 	const _doculaData: DoculaData = {
@@ -69,21 +97,17 @@ describe("DoculaBuilder - Changelog", () => {
 
 	describe("Docula Builder - Changelog", () => {
 		it("should return empty array when changelog directory does not exist", () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
-			const entries = builder.getChangelogEntries(
+			const entries = getChangelogEntries(
 				loadSiteFiles("test/fixtures/single-page-site"),
+				new DoculaOptions(),
 			);
 			expect(entries).toStrictEqual([]);
 		});
 
 		it("should get changelog entries from changelog directory", () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
-			const entries = builder.getChangelogEntries(
+			const entries = getChangelogEntries(
 				loadSiteFiles("test/fixtures/changelog-site"),
+				new DoculaOptions(),
 			);
 			expect(entries.length).toBe(6);
 			// Should be sorted by date descending, invalid dates last
@@ -102,9 +126,6 @@ describe("DoculaBuilder - Changelog", () => {
 		});
 
 		it("should include mdx changelog files and ignore non-markdown files", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
 			const sitePath = makeTempDir("changelog-mixed-files");
 			const changelogPath = `${sitePath}/changelog`;
 			await fs.promises.mkdir(`${changelogPath}/nested`, { recursive: true });
@@ -131,23 +152,19 @@ describe("DoculaBuilder - Changelog", () => {
 				"utf8",
 			);
 
-			try {
-				const entries = builder.getChangelogEntries(loadSiteFiles(sitePath));
-				expect(entries.length).toBe(1);
-				expect(entries[0].title).toBe("MDX Entry");
-				expect(entries[0].slug).toBe("2026-03-02-mdx-entry");
-			} finally {
-				await fs.promises.rm(sitePath, {
-					recursive: true,
-					force: true,
-				});
-			}
+			const entries = getChangelogEntries(
+				loadSiteFiles(sitePath),
+				new DoculaOptions(),
+			);
+			expect(entries.length).toBe(1);
+			expect(entries[0].title).toBe("MDX Entry");
+			expect(entries[0].slug).toBe("2026-03-02-mdx-entry");
 		});
 
 		it("should exclude changelog entries with draft: true in front matter", () => {
-			const builder = new DoculaBuilder();
-			const entries = builder.getChangelogEntries(
+			const entries = getChangelogEntries(
 				loadSiteFiles("test/fixtures/changelog-site"),
+				new DoculaOptions(),
 			);
 			const slugs = entries.map((e) => e.slug);
 			expect(slugs).not.toContain("2025-03-01-draft-entry");
@@ -155,9 +172,8 @@ describe("DoculaBuilder - Changelog", () => {
 		});
 
 		it("should set draft to false when not specified in front matter", () => {
-			const builder = new DoculaBuilder();
 			const entry = getSiteChangelogEntry(
-				builder,
+				new DoculaOptions(),
 				"test/fixtures/changelog-site",
 				"2025-01-15-new-feature",
 			);
@@ -165,11 +181,8 @@ describe("DoculaBuilder - Changelog", () => {
 		});
 
 		it("should parse a changelog entry correctly", () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
 			const entry = getSiteChangelogEntry(
-				builder,
+				new DoculaOptions(),
 				"test/fixtures/changelog-site",
 				"2025-01-15-new-feature",
 			);
@@ -185,11 +198,8 @@ describe("DoculaBuilder - Changelog", () => {
 		});
 
 		it("should handle string dates in changelog entries", () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
 			const entry = getSiteChangelogEntry(
-				builder,
+				new DoculaOptions(),
 				"test/fixtures/changelog-site",
 				"2024-11-01-string-date",
 			);
@@ -199,11 +209,8 @@ describe("DoculaBuilder - Changelog", () => {
 		});
 
 		it("should parse SEO frontmatter fields from changelog entry", () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
 			const entry = getSiteChangelogEntry(
-				builder,
+				new DoculaOptions(),
 				"test/fixtures/changelog-site",
 				"2025-04-01-seo-entry",
 			);
@@ -216,11 +223,8 @@ describe("DoculaBuilder - Changelog", () => {
 		});
 
 		it("should have undefined SEO fields when not in frontmatter", () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
 			const entry = getSiteChangelogEntry(
-				builder,
+				new DoculaOptions(),
 				"test/fixtures/changelog-site",
 				"2025-01-15-new-feature",
 			);
@@ -230,11 +234,8 @@ describe("DoculaBuilder - Changelog", () => {
 			expect(entry.ogDescription).toBeUndefined();
 		});
 
-		it("should fall back to filename title when changelog entry has no front matter", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
-			const [entry] = builder.getChangelogEntries(
+		it("should fall back to filename title when changelog entry has no front matter", () => {
+			const [entry] = getChangelogEntries(
 				new Map([
 					[
 						"changelog/2026-03-02-missing-fields.md",
@@ -244,6 +245,7 @@ describe("DoculaBuilder - Changelog", () => {
 						},
 					],
 				]),
+				new DoculaOptions(),
 			);
 			expect(entry.title).toBe("2026-03-02-missing-fields");
 			expect(entry.date).toBe("");
@@ -255,9 +257,6 @@ describe("DoculaBuilder - Changelog", () => {
 		});
 
 		it("should build changelog listing page", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
 			const data: DoculaData = {
 				...defaultPathFields,
 				siteUrl: "http://foo.com",
@@ -265,7 +264,7 @@ describe("DoculaBuilder - Changelog", () => {
 				siteDescription: "Beautiful Website for Your Projects",
 				sitePath: "test/fixtures/changelog-site",
 				templatePath: "test/fixtures/template-example",
-				output: makeTempDir("changelog-test"),
+				output: "",
 				hasChangelog: true,
 				changelogEntries: [
 					{
@@ -290,30 +289,20 @@ describe("DoculaBuilder - Changelog", () => {
 				},
 			};
 
-			if (fs.existsSync(data.output)) {
-				await fs.promises.rm(data.output, { recursive: true });
-			}
-
-			try {
-				await builder.buildChangelogPage(data);
-				const changelog = await fs.promises.readFile(
-					`${data.output}/changelog/index.html`,
-					"utf8",
-				);
-				expect(changelog).toContain("<title>docula Changelog</title>");
-				expect(changelog).toContain("Test Entry");
-				expect(changelog).toContain("Added");
-			} finally {
-				if (fs.existsSync(data.output)) {
-					await fs.promises.rm(data.output, { recursive: true });
-				}
-			}
+			const changelog = getFileText(
+				await renderChangelogPage(
+					templateRenderer(data.templatePath),
+					new DoculaOptions(),
+					data,
+				),
+				"changelog/index.html",
+			);
+			expect(changelog).toContain("<title>docula Changelog</title>");
+			expect(changelog).toContain("Test Entry");
+			expect(changelog).toContain("Added");
 		});
 
 		it("should build changelog entry pages", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
 			const data: DoculaData = {
 				...defaultPathFields,
 				siteUrl: "http://foo.com",
@@ -321,7 +310,7 @@ describe("DoculaBuilder - Changelog", () => {
 				siteDescription: "Beautiful Website for Your Projects",
 				sitePath: "test/fixtures/changelog-site",
 				templatePath: "test/fixtures/template-example",
-				output: makeTempDir("changelog-entry-test"),
+				output: "",
 				hasChangelog: true,
 				changelogEntries: [
 					{
@@ -346,32 +335,18 @@ describe("DoculaBuilder - Changelog", () => {
 				},
 			};
 
-			if (fs.existsSync(data.output)) {
-				await fs.promises.rm(data.output, { recursive: true });
-			}
-
-			try {
-				await builder.buildChangelogEntryPages(data);
-				expect(
-					fs.existsSync(`${data.output}/changelog/test-entry/index.html`),
-				).toBe(true);
-				const entryPage = await fs.promises.readFile(
-					`${data.output}/changelog/test-entry/index.html`,
-					"utf8",
-				);
-				expect(entryPage).toContain("<title>docula - Test Entry</title>");
-				expect(entryPage).toContain("Test content");
-			} finally {
-				if (fs.existsSync(data.output)) {
-					await fs.promises.rm(data.output, { recursive: true });
-				}
-			}
+			const entryPage = getFileText(
+				await renderChangelogEntryPages(
+					templateRenderer(data.templatePath),
+					data,
+				),
+				"changelog/test-entry/index.html",
+			);
+			expect(entryPage).toContain("<title>docula - Test Entry</title>");
+			expect(entryPage).toContain("Test content");
 		});
 
 		it("should not build changelog page when hasChangelog is false", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
 			const data: DoculaData = {
 				...defaultPathFields,
 				siteUrl: "http://foo.com",
@@ -379,30 +354,22 @@ describe("DoculaBuilder - Changelog", () => {
 				siteDescription: "Beautiful Website for Your Projects",
 				sitePath: "test/fixtures/single-page-site",
 				templatePath: "test/fixtures/template-example",
-				output: makeTempDir("no-changelog-test"),
+				output: "",
 				hasChangelog: false,
+				changelogEntries: [],
+				templates: { home: "home.hbs", changelog: "changelog.hbs" },
 			};
 
-			if (fs.existsSync(data.output)) {
-				await fs.promises.rm(data.output, { recursive: true });
-			}
-
-			try {
-				await builder.buildChangelogPage(data);
-				expect(fs.existsSync(`${data.output}/changelog/index.html`)).toBe(
-					false,
-				);
-			} finally {
-				if (fs.existsSync(data.output)) {
-					await fs.promises.rm(data.output, { recursive: true });
-				}
-			}
+			expect(
+				await renderChangelogPage(
+					templateRenderer(data.templatePath),
+					new DoculaOptions(),
+					data,
+				),
+			).toEqual([]);
 		});
 
 		it("should not build changelog entry pages when no entries exist", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
 			const data: DoculaData = {
 				...defaultPathFields,
 				siteUrl: "http://foo.com",
@@ -410,25 +377,23 @@ describe("DoculaBuilder - Changelog", () => {
 				siteDescription: "Beautiful Website for Your Projects",
 				sitePath: "test/fixtures/single-page-site",
 				templatePath: "test/fixtures/template-example",
-				output: makeTempDir("no-changelog-entries-test"),
-				hasChangelog: false,
-				changelogEntries: [],
+				output: "",
+				hasChangelog: true,
+				templates: {
+					home: "home.hbs",
+					changelogEntry: "changelog-entry.hbs",
+				},
 			};
 
-			try {
-				await builder.buildChangelogEntryPages(data);
-				expect(fs.existsSync(`${data.output}/changelog`)).toBe(false);
-			} finally {
-				if (fs.existsSync(data.output)) {
-					await fs.promises.rm(data.output, { recursive: true });
-				}
-			}
+			expect(
+				await renderChangelogEntryPages(
+					templateRenderer(data.templatePath),
+					data,
+				),
+			).toEqual([]);
 		});
 
-		it("should include /changelog in sitemap when changelog exists", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
+		it("should include /changelog in sitemap when changelog exists", () => {
 			const data: DoculaData = {
 				...defaultPathFields,
 				siteUrl: "http://foo.com",
@@ -436,7 +401,7 @@ describe("DoculaBuilder - Changelog", () => {
 				siteDescription: "Beautiful Website for Your Projects",
 				sitePath: "test/fixtures/changelog-site",
 				templatePath: "test/fixtures/template-example",
-				output: makeTempDir("sitemap-changelog-test"),
+				output: "",
 				hasChangelog: true,
 				changelogEntries: [
 					{
@@ -458,31 +423,17 @@ describe("DoculaBuilder - Changelog", () => {
 				},
 			};
 
-			if (fs.existsSync(data.output)) {
-				await fs.promises.rm(data.output, { recursive: true });
-			}
-
-			try {
-				await builder.buildSiteMapPage(data);
-				const sitemap = await fs.promises.readFile(
-					`${data.output}/sitemap.xml`,
-					"utf8",
-				);
-				expect(sitemap).toContain("<loc>http://foo.com/changelog</loc>");
-				expect(sitemap).toContain(
-					"<loc>http://foo.com/changelog/test-entry</loc>",
-				);
-			} finally {
-				if (fs.existsSync(data.output)) {
-					await fs.promises.rm(data.output, { recursive: true });
-				}
-			}
+			const sitemap = getFileText(
+				renderSiteMapPage(data, new DoculaOptions()),
+				"sitemap.xml",
+			);
+			expect(sitemap).toContain("<loc>http://foo.com/changelog</loc>");
+			expect(sitemap).toContain(
+				"<loc>http://foo.com/changelog/test-entry</loc>",
+			);
 		});
 
-		it("should include /changelog in sitemap with no changelog entry list", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
+		it("should include /changelog in sitemap with no changelog entry list", () => {
 			const data: DoculaData = {
 				...defaultPathFields,
 				siteUrl: "http://foo.com",
@@ -490,7 +441,7 @@ describe("DoculaBuilder - Changelog", () => {
 				siteDescription: "Beautiful Website for Your Projects",
 				sitePath: "test/fixtures/changelog-site",
 				templatePath: "test/fixtures/template-example",
-				output: makeTempDir("sitemap-changelog-no-entries-test"),
+				output: "",
 				hasChangelog: true,
 				templates: {
 					home: "home.hbs",
@@ -498,28 +449,14 @@ describe("DoculaBuilder - Changelog", () => {
 				},
 			};
 
-			if (fs.existsSync(data.output)) {
-				await fs.promises.rm(data.output, { recursive: true });
-			}
-
-			try {
-				await builder.buildSiteMapPage(data);
-				const sitemap = await fs.promises.readFile(
-					`${data.output}/sitemap.xml`,
-					"utf8",
-				);
-				expect(sitemap).toContain("<loc>http://foo.com/changelog</loc>");
-			} finally {
-				if (fs.existsSync(data.output)) {
-					await fs.promises.rm(data.output, { recursive: true });
-				}
-			}
+			const sitemap = getFileText(
+				renderSiteMapPage(data, new DoculaOptions()),
+				"sitemap.xml",
+			);
+			expect(sitemap).toContain("<loc>http://foo.com/changelog</loc>");
 		});
 
-		it("should not include /changelog in sitemap when changelog does not exist", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
+		it("should not include /changelog in sitemap when changelog does not exist", () => {
 			const data: DoculaData = {
 				...defaultPathFields,
 				siteUrl: "http://foo.com",
@@ -527,37 +464,23 @@ describe("DoculaBuilder - Changelog", () => {
 				siteDescription: "Beautiful Website for Your Projects",
 				sitePath: "test/fixtures/single-page-site",
 				templatePath: "test/fixtures/template-example",
-				output: makeTempDir("sitemap-no-changelog-test"),
+				output: "",
 				hasChangelog: false,
 				templates: {
 					home: "home.hbs",
 				},
 			};
 
-			if (fs.existsSync(data.output)) {
-				await fs.promises.rm(data.output, { recursive: true });
-			}
-
-			try {
-				await builder.buildSiteMapPage(data);
-				const sitemap = await fs.promises.readFile(
-					`${data.output}/sitemap.xml`,
-					"utf8",
-				);
-				expect(sitemap).not.toContain("<loc>http://foo.com/changelog</loc>");
-			} finally {
-				if (fs.existsSync(data.output)) {
-					await fs.promises.rm(data.output, { recursive: true });
-				}
-			}
+			const sitemap = getFileText(
+				renderSiteMapPage(data, new DoculaOptions()),
+				"sitemap.xml",
+			);
+			expect(sitemap).not.toContain("<loc>http://foo.com/changelog</loc>");
 		});
 
-		it("should get changelog template when hasChangelog is true", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
-			const templateData = await builder.getTemplates(
-				"test/fixtures/template-example/",
+		it("should get changelog template when hasChangelog is true", () => {
+			const templateData = selectTemplates(
+				loadTemplateFiles("test/fixtures/template-example/"),
 				false,
 				true,
 			);
@@ -565,12 +488,9 @@ describe("DoculaBuilder - Changelog", () => {
 			expect(templateData.changelogEntry).toBe("changelog-entry.hbs");
 		});
 
-		it("should not get changelog template when hasChangelog is false", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
-			const templateData = await builder.getTemplates(
-				"test/fixtures/template-example/",
+		it("should not get changelog template when hasChangelog is false", () => {
+			const templateData = selectTemplates(
+				loadTemplateFiles("test/fixtures/template-example/"),
 				false,
 				false,
 			);
@@ -623,72 +543,40 @@ describe("DoculaBuilder - Changelog", () => {
 		});
 
 		it("should generate preview from markdown content", () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
 			const entry = getSiteChangelogEntry(
-				builder,
+				new DoculaOptions(),
 				"test/fixtures/changelog-site",
 				"2025-01-15-new-feature",
 			);
-			expect(entry.preview).toBeTruthy();
-			expect(entry.preview).toContain("<");
-			// Preview should be rendered HTML from truncated markdown
-		});
-
-		it("should generate preview that is shorter than full content for long entries", () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
-			// No paragraph breaks so fallback truncation with "..." is used
-			const preview = builder.generateChangelogPreview(
-				"This is a very long content. ".repeat(30),
-			);
-			const full = builder.generateChangelogPreview("Short content.");
-			// Long content should be truncated with "..."
-			expect(preview).toContain("...");
-			// Short content should not be truncated
-			expect(full).not.toContain("...");
+			expect(entry.preview).toContain("<li>Feature A is now available</li>");
 		});
 
 		it("should strip markdown headings from preview", () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
 			const markdown =
 				"## What's Changed\n\nSome great new features were added to the project.";
-			const preview = builder.generateChangelogPreview(markdown);
+			const preview = getPreview(markdown);
 			expect(preview).not.toContain("What's Changed");
 			expect(preview).toContain("great new features");
 		});
 
 		it("should convert markdown links to plain text in preview", () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
 			const markdown =
 				"Check out [this link](https://example.com) for more details about the release.";
-			const preview = builder.generateChangelogPreview(markdown);
+			const preview = getPreview(markdown);
 			expect(preview).toContain("this link");
 			expect(preview).not.toContain("https://example.com");
 		});
 
 		it("should remove all images from preview", () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
 			const markdown =
 				"![screenshot](https://example.com/img.png)\n\nHere is the content of the release.";
-			const preview = builder.generateChangelogPreview(markdown);
+			const preview = getPreview(markdown);
 			expect(preview).not.toContain("img.png");
 			expect(preview).toContain("content of the release");
 		});
 
 		it("should parse previewImage from frontmatter", () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
-			const [entry] = builder.getChangelogEntries(
+			const [entry] = getChangelogEntries(
 				new Map([
 					[
 						"changelog/2026-03-02-preview-image.md",
@@ -699,21 +587,19 @@ describe("DoculaBuilder - Changelog", () => {
 						},
 					],
 				]),
+				new DoculaOptions(),
 			);
 			expect(entry.previewImage).toBe("/img/preview.png");
 		});
 
 		it("should split on paragraph boundary without ellipsis", () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
 			// First paragraph is ~350 chars, second is short
 			const para1 =
 				"This is the first paragraph with enough content to exceed the minimum length requirement of three hundred characters. We need to keep writing more content here to make sure it is long enough to pass the threshold that triggers truncation behavior in the preview generator. Adding even more words to ensure this paragraph exceeds three hundred characters in total length.";
 			const para2 =
 				"This is the second paragraph that should be cut off because it exceeds the max.";
 			const markdown = `${para1}\n\n${para2}`;
-			const preview = builder.generateChangelogPreview(markdown);
+			const preview = getPreview(markdown);
 			expect(preview).toContain("first paragraph");
 			expect(preview).not.toContain("second paragraph");
 			// Clean paragraph split should not have ellipsis
@@ -721,43 +607,32 @@ describe("DoculaBuilder - Changelog", () => {
 		});
 
 		it("should handle list-heavy content by splitting at list item boundaries", () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
 			const items = Array.from(
 				{ length: 20 },
 				(_, i) =>
 					`- Feature number ${i + 1} was added to the project with great improvements`,
 			);
 			const markdown = items.join("\n");
-			const preview = builder.generateChangelogPreview(markdown);
-			// Should contain complete list items rendered as HTML
-			expect(preview).toContain("<li>");
-			// Should not contain "..." since we split at a clean boundary
+			const preview = getPreview(markdown);
+			// The preview ends with a complete list item, so it has no ellipsis
+			expect(preview).toMatch(
+				/<li>Feature number 7 [^<]* great improvements<\/li>\n<\/ul>$/,
+			);
 		});
 
 		it("should return full content when markdown is shorter than minLength", () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
 			const short = "Just a brief note about this release.";
-			const preview = builder.generateChangelogPreview(short);
+			const preview = getPreview(short);
 			expect(preview).toContain("brief note");
 			expect(preview).not.toContain("...");
 		});
 
 		it("should handle empty input", () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
-			const preview = builder.generateChangelogPreview("");
-			expect(preview).toBeDefined();
+			const preview = getPreview("");
+			expect(preview).toBe("");
 		});
 
 		it("should split at early paragraph break when no break exists past minLength", () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
 			// Short first paragraph (~50 chars), then a very long second paragraph with no breaks
 			const para1 = "Short intro paragraph for the release notes.";
 			const para2 =
@@ -765,107 +640,90 @@ describe("DoculaBuilder - Changelog", () => {
 					3,
 				);
 			const markdown = `${para1}\n\n${para2}`;
-			const preview = builder.generateChangelogPreview(markdown);
+			const preview = getPreview(markdown);
 			// Should split at the only \n\n even though it's before 300
-			expect(preview).toContain("Short intro");
-			expect(preview).not.toContain("...");
+			expect(preview).toBe(`<p>${para1}</p>`);
 		});
 
 		it("should use ellipsis only when no clean break is found", () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
 			// Single long paragraph with no breaks — must fallback to word-boundary truncation
 			const longText = "word ".repeat(150);
-			const preview = builder.generateChangelogPreview(longText);
-			expect(preview).toContain("...");
+			const preview = getPreview(longText);
+			expect(preview).toMatch(/^<p>(word )+word\.\.\.<\/p>$/);
 		});
 
 		it("should preserve complete HTML blocks in preview", () => {
-			const builder = new DoculaBuilder(new DoculaOptions({ quiet: true }));
 			const markdown =
 				'<div style="position: relative;">\n  <iframe src="https://example.com/video" loading="lazy"></iframe>\n</div>\n\nThis is the text content after the video.';
-			const preview = builder.generateChangelogPreview(markdown);
+			const preview = getPreview(markdown);
 			expect(preview).toContain("<iframe");
 			expect(preview).toContain("https://example.com/video");
 			expect(preview).toContain("</div>");
 		});
 
 		it("should not truncate inside an HTML block", () => {
-			const builder = new DoculaBuilder(new DoculaOptions({ quiet: true }));
 			// HTML block larger than 500 chars
 			const longSrc = `https://example.com/${"a".repeat(500)}/video`;
 			const markdown = `<div><iframe src="${longSrc}"></iframe></div>\n\nSome text after.`;
-			const preview = builder.generateChangelogPreview(markdown);
+			const preview = getPreview(markdown);
 			expect(preview).toContain("<iframe");
 			expect(preview).toContain("</iframe>");
 			expect(preview).toContain("</div>");
 		});
 
 		it("should handle self-closing tags and mismatched closing tags in preview", () => {
-			const builder = new DoculaBuilder(new DoculaOptions({ quiet: true }));
 			// br/ is self-closing; </span> has no matching open; <section> closes before
 			// <div> forcing the backward loop to skip <div> to find <section>
 			const longContent = "Some long content here. ".repeat(20);
 			const markdown = `<div>outer<section>mid<article>${longContent}</article></section></div>\n\n<br/>\n\n</span>Text.`;
-			const preview = builder.generateChangelogPreview(markdown);
-			expect(preview).toContain("<div>");
-			expect(preview).toContain("</div>");
+			const preview = getPreview(markdown);
+			// The preview ends after the complete HTML block
+			expect(preview).toMatch(/^<div>.*<\/article><\/section><\/div>$/);
 		});
 
 		it("should not truncate inside nested HTML blocks of the same type", () => {
-			const builder = new DoculaBuilder(new DoculaOptions({ quiet: true }));
-			const innerContent = "Inner content that is long. ".repeat(15);
-			const markdown = `<div>Outer content. <div>${innerContent}</div></div>\n\nText after.`;
-			const preview = builder.generateChangelogPreview(markdown);
+			const innerContent = "Inner content that is long. ".repeat(20);
+			const markdown = `<div>Outer content. <div>${innerContent}</div> Outer end.</div>\n\nText after.`;
+			const preview = getPreview(markdown);
 			expect(preview).toContain("Outer content");
 			expect(preview).toContain("Inner content");
-			expect(preview).toContain("</div></div>");
+			expect(preview).toContain("</div> Outer end.</div>");
 		});
 
 		it("should skip non-matching open tags when scanning back for a close tag", () => {
-			const builder = new DoculaBuilder(new DoculaOptions({ quiet: true }));
 			// Overlapping/misordered tags: <a> opens, then <b> opens, then </a>
 			// closes. The backward scan for </a> first sees the still-open <b> (a
 			// non-match) and must skip it before finding <a>. Content must exceed
 			// the 300-char minimum so the HTML-block scan actually runs.
 			const filler = "word ".repeat(80);
 			const markdown = `<a>${filler}<b>${filler}</a>${filler}</b>`;
-			const preview = builder.generateChangelogPreview(markdown);
-			expect(preview).toBeDefined();
-			expect(preview).toContain("word");
+			const preview = getPreview(markdown);
+			// The preview has all the text, because it does not split a block
+			expect(preview.match(/word/g)).toHaveLength(240);
 		});
 
 		it("should keep the first early paragraph break when later breaks precede minLength", () => {
-			const builder = new DoculaBuilder(new DoculaOptions({ quiet: true }));
 			// Two paragraph breaks both occur before the 300-char minimum, followed
 			// by a long unbroken run that pushes total length past minLength. The
 			// loop sets splitIndex on the first (latest) break, then encounters the
 			// earlier break with splitIndex already set, exercising the else arm.
 			const markdown = `AAAA\n\nBBBB\n\n${"C".repeat(400)}`;
-			const preview = builder.generateChangelogPreview(markdown);
-			expect(preview).toBeDefined();
-			expect(preview).toContain("AAAA");
-			expect(preview).not.toContain("CCCC");
+			const preview = getPreview(markdown);
+			expect(preview).toBe("<p>AAAA</p>\n<p>BBBB</p>");
 		});
 
 		it("should append ellipsis without a word boundary when no space exists", () => {
-			const builder = new DoculaBuilder(new DoculaOptions({ quiet: true }));
 			// A single long token with no spaces, paragraph breaks, or list items.
 			// splitIndex stays -1, the fallback runs, and lastIndexOf(" ") is -1 so
 			// the word-boundary trim is skipped before the ellipsis is appended.
-			const markdown = "x".repeat(400);
-			const preview = builder.generateChangelogPreview(markdown);
-			expect(preview).toContain("...");
-			expect(preview).toContain("x");
+			const markdown = "x".repeat(600);
+			const preview = getPreview(markdown);
+			expect(preview).toBe(`<p>${"x".repeat(500)}...</p>`);
 		});
 
 		it("should build paginated changelog pages", async () => {
 			const options = new DoculaOptions();
 			options.changelogPerPage = 2;
-			options.output = makeTempDir("changelog-pagination-test");
-			options.quiet = true;
-			const builder = new DoculaBuilder(options);
 
 			const entries = [];
 			for (let i = 0; i < 5; i++) {
@@ -891,7 +749,7 @@ describe("DoculaBuilder - Changelog", () => {
 				siteDescription: "Beautiful Website for Your Projects",
 				sitePath: "test/fixtures/changelog-site",
 				templatePath: "test/fixtures/template-example",
-				output: options.output,
+				output: "",
 				hasChangelog: true,
 				changelogEntries: entries,
 				templates: {
@@ -901,55 +759,31 @@ describe("DoculaBuilder - Changelog", () => {
 				},
 			};
 
-			if (fs.existsSync(data.output)) {
-				await fs.promises.rm(data.output, { recursive: true });
-			}
+			const files = await renderChangelogPage(
+				templateRenderer(data.templatePath),
+				options,
+				data,
+			);
+			expect(files.map((file) => file.path)).toEqual([
+				"changelog/index.html",
+				"changelog/page/2/index.html",
+				"changelog/page/3/index.html",
+			]);
 
-			try {
-				await builder.buildChangelogPage(data);
-				// Page 1 at /changelog/index.html
-				expect(fs.existsSync(`${data.output}/changelog/index.html`)).toBe(true);
-				// Page 2 at /changelog/page/2/index.html
-				expect(
-					fs.existsSync(`${data.output}/changelog/page/2/index.html`),
-				).toBe(true);
-				// Page 3 at /changelog/page/3/index.html
-				expect(
-					fs.existsSync(`${data.output}/changelog/page/3/index.html`),
-				).toBe(true);
-				// No page 4
-				expect(
-					fs.existsSync(`${data.output}/changelog/page/4/index.html`),
-				).toBe(false);
+			const page1 = getFileText(files, "changelog/index.html");
+			expect(page1).toContain("Entry 0");
+			expect(page1).toContain("Entry 1");
+			expect(page1).not.toContain("Entry 2");
 
-				const page1 = await fs.promises.readFile(
-					`${data.output}/changelog/index.html`,
-					"utf8",
-				);
-				expect(page1).toContain("Entry 0");
-				expect(page1).toContain("Entry 1");
-				expect(page1).not.toContain("Entry 2");
-
-				const page2 = await fs.promises.readFile(
-					`${data.output}/changelog/page/2/index.html`,
-					"utf8",
-				);
-				expect(page2).toContain("Entry 2");
-				expect(page2).toContain("Entry 3");
-				expect(page2).not.toContain("Entry 4");
-			} finally {
-				if (fs.existsSync(data.output)) {
-					await fs.promises.rm(data.output, { recursive: true });
-				}
-			}
+			const page2 = getFileText(files, "changelog/page/2/index.html");
+			expect(page2).toContain("Entry 2");
+			expect(page2).toContain("Entry 3");
+			expect(page2).not.toContain("Entry 4");
 		});
 
-		it("should include paginated changelog pages in sitemap", async () => {
+		it("should include paginated changelog pages in sitemap", () => {
 			const options = new DoculaOptions();
 			options.changelogPerPage = 2;
-			options.output = makeTempDir("sitemap-pagination-test");
-			options.quiet = true;
-			const builder = new DoculaBuilder(options);
 
 			const entries = [];
 			for (let i = 0; i < 5; i++) {
@@ -973,7 +807,7 @@ describe("DoculaBuilder - Changelog", () => {
 				siteDescription: "Beautiful Website for Your Projects",
 				sitePath: "test/fixtures/changelog-site",
 				templatePath: "test/fixtures/template-example",
-				output: options.output,
+				output: "",
 				hasChangelog: true,
 				changelogEntries: entries,
 				templates: {
@@ -982,35 +816,21 @@ describe("DoculaBuilder - Changelog", () => {
 				},
 			};
 
-			if (fs.existsSync(data.output)) {
-				await fs.promises.rm(data.output, { recursive: true });
-			}
-
-			try {
-				await builder.buildSiteMapPage(data);
-				const sitemap = await fs.promises.readFile(
-					`${data.output}/sitemap.xml`,
-					"utf8",
-				);
-				expect(sitemap).toContain("<loc>http://foo.com/changelog</loc>");
-				expect(sitemap).toContain("<loc>http://foo.com/changelog/page/2</loc>");
-				expect(sitemap).toContain("<loc>http://foo.com/changelog/page/3</loc>");
-				expect(sitemap).not.toContain(
-					"<loc>http://foo.com/changelog/page/4</loc>",
-				);
-			} finally {
-				if (fs.existsSync(data.output)) {
-					await fs.promises.rm(data.output, { recursive: true });
-				}
-			}
+			const sitemap = getFileText(
+				renderSiteMapPage(data, options),
+				"sitemap.xml",
+			);
+			expect(sitemap).toContain("<loc>http://foo.com/changelog</loc>");
+			expect(sitemap).toContain("<loc>http://foo.com/changelog/page/2</loc>");
+			expect(sitemap).toContain("<loc>http://foo.com/changelog/page/3</loc>");
+			expect(sitemap).not.toContain(
+				"<loc>http://foo.com/changelog/page/4</loc>",
+			);
 		});
 	});
 
 	describe("Docula Builder - Release to Changelog Conversion", () => {
 		it("should convert a GitHub release to a DoculaChangelogEntry", () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
 			const release = {
 				tag_name: "v1.9.10",
 				name: "v1.9.10",
@@ -1019,7 +839,7 @@ describe("DoculaBuilder - Changelog", () => {
 				draft: false,
 				prerelease: false,
 			};
-			const entry = builder.convertReleaseToChangelogEntry(release);
+			const entry = getReleaseEntry(release);
 			expect(entry.title).toBe("v1.9.10");
 			expect(entry.slug).toBe("v1-9-10");
 			expect(entry.date).toBe("2023-07-02");
@@ -1031,9 +851,6 @@ describe("DoculaBuilder - Changelog", () => {
 		});
 
 		it("should mark prerelease entries with Pre-release tag", () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
 			const release = {
 				tag_name: "v2.0.0-beta.1",
 				name: "v2.0.0 Beta 1",
@@ -1042,16 +859,13 @@ describe("DoculaBuilder - Changelog", () => {
 				draft: false,
 				prerelease: true,
 			};
-			const entry = builder.convertReleaseToChangelogEntry(release);
+			const entry = getReleaseEntry(release);
 			expect(entry.tag).toBe("Pre-release");
 			expect(entry.tagClass).toBe("pre-release");
 			expect(entry.title).toBe("v2.0.0 Beta 1");
 		});
 
 		it("should use tag_name as title when name is empty", () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
 			const release = {
 				tag_name: "v1.0.0",
 				name: "",
@@ -1060,14 +874,11 @@ describe("DoculaBuilder - Changelog", () => {
 				draft: false,
 				prerelease: false,
 			};
-			const entry = builder.convertReleaseToChangelogEntry(release);
+			const entry = getReleaseEntry(release);
 			expect(entry.title).toBe("v1.0.0");
 		});
 
 		it("should handle release with empty body", () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
 			const release = {
 				tag_name: "v1.0.0",
 				name: "v1.0.0",
@@ -1076,14 +887,11 @@ describe("DoculaBuilder - Changelog", () => {
 				draft: false,
 				prerelease: false,
 			};
-			const entry = builder.convertReleaseToChangelogEntry(release);
+			const entry = getReleaseEntry(release);
 			expect(entry.content).toBe("");
 		});
 
 		it("should handle release with missing published_at", () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
 			const release = {
 				tag_name: "v1.0.0",
 				name: "v1.0.0",
@@ -1091,20 +899,17 @@ describe("DoculaBuilder - Changelog", () => {
 				draft: false,
 				prerelease: false,
 			};
-			const entry = builder.convertReleaseToChangelogEntry(release);
+			const entry = getReleaseEntry(release);
 			expect(entry.date).toBe("");
 			expect(entry.formattedDate).toBe("");
 		});
 
 		it("should default missing release fields and ignore invalid published_at", () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
 			const release = {
 				published_at: "not-a-date",
 				draft: false,
 			};
-			const entry = builder.convertReleaseToChangelogEntry(release);
+			const entry = getReleaseEntry(release);
 			expect(entry.title).toBe("");
 			expect(entry.slug).toBe("");
 			expect(entry.content).toBe("");
@@ -1114,9 +919,6 @@ describe("DoculaBuilder - Changelog", () => {
 		});
 
 		it("should filter out draft releases in getReleasesAsChangelogEntries", () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
 			const releases = [
 				{
 					tag_name: "v1.0.0",
@@ -1143,17 +945,17 @@ describe("DoculaBuilder - Changelog", () => {
 					prerelease: false,
 				},
 			];
-			const entries = builder.getReleasesAsChangelogEntries(releases);
+			const entries = getReleasesAsChangelogEntries(
+				releases,
+				new DoculaOptions(),
+			);
 			expect(entries.length).toBe(2);
 			expect(entries[0].title).toBe("v1.0.0");
 			expect(entries[1].title).toBe("v1.2.0");
 		});
 
 		it("should return empty array for empty releases", () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
-			const entries = builder.getReleasesAsChangelogEntries([]);
+			const entries = getReleasesAsChangelogEntries([], new DoculaOptions());
 			expect(entries).toStrictEqual([]);
 		});
 
@@ -1380,10 +1182,7 @@ describe("DoculaBuilder - Changelog", () => {
 	});
 
 	describe("Docula Builder - Build Changelog Feed JSON", () => {
-		it("should build changelog.json with valid entries", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
+		it("should build changelog.json with valid entries", () => {
 			const data: DoculaData = {
 				...defaultPathFields,
 				siteUrl: "http://foo.com",
@@ -1391,7 +1190,7 @@ describe("DoculaBuilder - Changelog", () => {
 				siteDescription: "Site description",
 				sitePath: "test/fixtures/changelog-site",
 				templatePath: "test/fixtures/template-example",
-				output: makeTempDir("changelog-json-test"),
+				output: "",
 				changelogEntries: [
 					{
 						title: "Release v2.0",
@@ -1421,57 +1220,38 @@ describe("DoculaBuilder - Changelog", () => {
 				],
 			};
 
-			if (fs.existsSync(data.output)) {
-				await fs.promises.rm(data.output, { recursive: true, force: true });
-			}
+			const raw = getFileText(renderChangelogFeedJson(data), "changelog.json");
+			const feed = JSON.parse(raw);
 
-			try {
-				await builder.buildChangelogFeedJson(data);
-				const raw = await fs.promises.readFile(
-					`${data.output}/changelog.json`,
-					"utf8",
-				);
-				const feed = JSON.parse(raw);
+			expect(feed.version).toBe("https://jsonfeed.org/version/1.1");
+			expect(feed.title).toBe("My Site");
+			expect(feed.description).toBe("Site description");
+			expect(feed.home_page_url).toBe("http://foo.com/");
+			expect(feed.feed_url).toBe("http://foo.com/changelog.json");
+			expect(feed.items).toHaveLength(2);
 
-				expect(feed.version).toBe("https://jsonfeed.org/version/1.1");
-				expect(feed.title).toBe("My Site");
-				expect(feed.description).toBe("Site description");
-				expect(feed.home_page_url).toBe("http://foo.com/");
-				expect(feed.feed_url).toBe("http://foo.com/changelog.json");
-				expect(feed.items).toHaveLength(2);
+			const first = feed.items[0];
+			expect(first.id).toBe("release-v2-0");
+			expect(first.title).toBe("Release v2.0");
+			expect(first.url).toBe("http://foo.com/changelog/release-v2-0/");
+			expect(first.date_published).toBe("2025-03-01");
+			expect(first.date_modified).toBe("2025-03-01");
+			expect(first.summary).toBe("New features added.");
+			expect(first.content_html).toBe(
+				"<h1>Release v2.0</h1><p>New features added.</p>",
+			);
+			expect(first.content_text).toBe("# Release v2.0\n\nNew features added.");
+			expect(first.tags).toEqual(["Added"]);
+			expect(first.image).toBe("/img/v2.png");
 
-				const first = feed.items[0];
-				expect(first.id).toBe("release-v2-0");
-				expect(first.title).toBe("Release v2.0");
-				expect(first.url).toBe("http://foo.com/changelog/release-v2-0/");
-				expect(first.date_published).toBe("2025-03-01");
-				expect(first.date_modified).toBe("2025-03-01");
-				expect(first.summary).toBe("New features added.");
-				expect(first.content_html).toBe(
-					"<h1>Release v2.0</h1><p>New features added.</p>",
-				);
-				expect(first.content_text).toBe(
-					"# Release v2.0\n\nNew features added.",
-				);
-				expect(first.tags).toEqual(["Added"]);
-				expect(first.image).toBe("/img/v2.png");
-
-				const second = feed.items[1];
-				expect(second.id).toBe("release-v1-0");
-				expect(second.title).toBe("Release v1.0");
-				expect(second.tags).toBeUndefined();
-				expect(second.image).toBeUndefined();
-			} finally {
-				if (fs.existsSync(data.output)) {
-					await fs.promises.rm(data.output, { recursive: true, force: true });
-				}
-			}
+			const second = feed.items[1];
+			expect(second.id).toBe("release-v1-0");
+			expect(second.title).toBe("Release v1.0");
+			expect(second.tags).toBeUndefined();
+			expect(second.image).toBeUndefined();
 		});
 
-		it("should not create file when changelogEntries is empty", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
+		it("should not create file when changelogEntries is empty", () => {
 			const data: DoculaData = {
 				...defaultPathFields,
 				siteUrl: "http://foo.com",
@@ -1479,28 +1259,14 @@ describe("DoculaBuilder - Changelog", () => {
 				siteDescription: "Beautiful Website for Your Projects",
 				sitePath: "test/fixtures/changelog-site",
 				templatePath: "test/fixtures/template-example",
-				output: makeTempDir("changelog-json-empty-test"),
+				output: "",
 				changelogEntries: [],
 			};
 
-			if (fs.existsSync(data.output)) {
-				await fs.promises.rm(data.output, { recursive: true, force: true });
-			}
-
-			try {
-				await builder.buildChangelogFeedJson(data);
-				expect(fs.existsSync(`${data.output}/changelog.json`)).toBe(false);
-			} finally {
-				if (fs.existsSync(data.output)) {
-					await fs.promises.rm(data.output, { recursive: true, force: true });
-				}
-			}
+			expect(renderChangelogFeedJson(data)).toEqual([]);
 		});
 
-		it("should not create file when changelogEntries is undefined", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
+		it("should not create file when changelogEntries is undefined", () => {
 			const data: DoculaData = {
 				...defaultPathFields,
 				siteUrl: "http://foo.com",
@@ -1508,27 +1274,13 @@ describe("DoculaBuilder - Changelog", () => {
 				siteDescription: "Beautiful Website for Your Projects",
 				sitePath: "test/fixtures/changelog-site",
 				templatePath: "test/fixtures/template-example",
-				output: makeTempDir("changelog-json-undef-test"),
+				output: "",
 			};
 
-			if (fs.existsSync(data.output)) {
-				await fs.promises.rm(data.output, { recursive: true, force: true });
-			}
-
-			try {
-				await builder.buildChangelogFeedJson(data);
-				expect(fs.existsSync(`${data.output}/changelog.json`)).toBe(false);
-			} finally {
-				if (fs.existsSync(data.output)) {
-					await fs.promises.rm(data.output, { recursive: true, force: true });
-				}
-			}
+			expect(renderChangelogFeedJson(data)).toEqual([]);
 		});
 
-		it("should omit optional fields when not present in entry", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
+		it("should omit optional fields when not present in entry", () => {
 			const data: DoculaData = {
 				...defaultPathFields,
 				siteUrl: "http://foo.com",
@@ -1536,7 +1288,7 @@ describe("DoculaBuilder - Changelog", () => {
 				siteDescription: "Beautiful Website for Your Projects",
 				sitePath: "test/fixtures/changelog-site",
 				templatePath: "test/fixtures/template-example",
-				output: makeTempDir("changelog-json-optional-test"),
+				output: "",
 				changelogEntries: [
 					{
 						title: "Minimal Entry",
@@ -1552,34 +1304,17 @@ describe("DoculaBuilder - Changelog", () => {
 				],
 			};
 
-			if (fs.existsSync(data.output)) {
-				await fs.promises.rm(data.output, { recursive: true, force: true });
-			}
+			const raw = getFileText(renderChangelogFeedJson(data), "changelog.json");
+			const feed = JSON.parse(raw);
+			const item = feed.items[0];
 
-			try {
-				await builder.buildChangelogFeedJson(data);
-				const raw = await fs.promises.readFile(
-					`${data.output}/changelog.json`,
-					"utf8",
-				);
-				const feed = JSON.parse(raw);
-				const item = feed.items[0];
-
-				expect(item.tags).toBeUndefined();
-				expect(item.image).toBeUndefined();
-				expect(item.content_html).toBeUndefined();
-				expect(item.content_text).toBeUndefined();
-			} finally {
-				if (fs.existsSync(data.output)) {
-					await fs.promises.rm(data.output, { recursive: true, force: true });
-				}
-			}
+			expect(item.tags).toBeUndefined();
+			expect(item.image).toBeUndefined();
+			expect(item.content_html).toBeUndefined();
+			expect(item.content_text).toBeUndefined();
 		});
 
-		it("should build correct URLs with baseUrl prefix", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
+		it("should build correct URLs with baseUrl prefix", () => {
 			const data: DoculaData = {
 				...defaultPathFields,
 				baseUrl: "/docs",
@@ -1589,7 +1324,7 @@ describe("DoculaBuilder - Changelog", () => {
 				siteDescription: "Beautiful Website for Your Projects",
 				sitePath: "test/fixtures/changelog-site",
 				templatePath: "test/fixtures/template-example",
-				output: makeTempDir("changelog-json-baseurl-test"),
+				output: "",
 				changelogEntries: [
 					{
 						title: "Release v1.0",
@@ -1605,34 +1340,17 @@ describe("DoculaBuilder - Changelog", () => {
 				],
 			};
 
-			if (fs.existsSync(data.output)) {
-				await fs.promises.rm(data.output, { recursive: true, force: true });
-			}
+			const raw = getFileText(renderChangelogFeedJson(data), "changelog.json");
+			const feed = JSON.parse(raw);
 
-			try {
-				await builder.buildChangelogFeedJson(data);
-				const raw = await fs.promises.readFile(
-					`${data.output}/changelog.json`,
-					"utf8",
-				);
-				const feed = JSON.parse(raw);
-
-				expect(feed.home_page_url).toBe("http://foo.com/docs/");
-				expect(feed.feed_url).toBe("http://foo.com/docs/changelog.json");
-				expect(feed.items[0].url).toBe(
-					"http://foo.com/docs/changelog/release-v1-0/",
-				);
-			} finally {
-				if (fs.existsSync(data.output)) {
-					await fs.promises.rm(data.output, { recursive: true, force: true });
-				}
-			}
+			expect(feed.home_page_url).toBe("http://foo.com/docs/");
+			expect(feed.feed_url).toBe("http://foo.com/docs/changelog.json");
+			expect(feed.items[0].url).toBe(
+				"http://foo.com/docs/changelog/release-v1-0/",
+			);
 		});
 
-		it("should include changelog.json in sitemap when entries exist", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
+		it("should include changelog.json in sitemap when entries exist", () => {
 			const data: DoculaData = {
 				...defaultPathFields,
 				siteUrl: "http://foo.com",
@@ -1640,7 +1358,7 @@ describe("DoculaBuilder - Changelog", () => {
 				siteDescription: "Beautiful Website for Your Projects",
 				sitePath: "test/fixtures/changelog-site",
 				templatePath: "test/fixtures/template-example",
-				output: makeTempDir("sitemap-changelog-json-test"),
+				output: "",
 				hasChangelog: true,
 				templates: {
 					home: "home.hbs",
@@ -1661,31 +1379,17 @@ describe("DoculaBuilder - Changelog", () => {
 				],
 			};
 
-			if (fs.existsSync(data.output)) {
-				await fs.promises.rm(data.output, { recursive: true, force: true });
-			}
-
-			try {
-				await builder.buildSiteMapPage(data);
-				const sitemap = await fs.promises.readFile(
-					`${data.output}/sitemap.xml`,
-					"utf8",
-				);
-				expect(sitemap).toContain("<loc>http://foo.com/changelog.json</loc>");
-				expect(sitemap).toContain(
-					"<loc>http://foo.com/changelog-latest.json</loc>",
-				);
-			} finally {
-				if (fs.existsSync(data.output)) {
-					await fs.promises.rm(data.output, { recursive: true, force: true });
-				}
-			}
+			const sitemap = getFileText(
+				renderSiteMapPage(data, new DoculaOptions()),
+				"sitemap.xml",
+			);
+			expect(sitemap).toContain("<loc>http://foo.com/changelog.json</loc>");
+			expect(sitemap).toContain(
+				"<loc>http://foo.com/changelog-latest.json</loc>",
+			);
 		});
 
-		it("should not include changelog.json in sitemap when no entries", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
+		it("should not include changelog.json in sitemap when no entries", () => {
 			const data: DoculaData = {
 				...defaultPathFields,
 				siteUrl: "http://foo.com",
@@ -1693,35 +1397,22 @@ describe("DoculaBuilder - Changelog", () => {
 				siteDescription: "Beautiful Website for Your Projects",
 				sitePath: "test/fixtures/changelog-site",
 				templatePath: "test/fixtures/template-example",
-				output: makeTempDir("sitemap-no-changelog-json-test"),
+				output: "",
 			};
 
-			if (fs.existsSync(data.output)) {
-				await fs.promises.rm(data.output, { recursive: true, force: true });
-			}
-
-			try {
-				await builder.buildSiteMapPage(data);
-				const sitemap = await fs.promises.readFile(
-					`${data.output}/sitemap.xml`,
-					"utf8",
-				);
-				expect(sitemap).not.toContain("changelog.json");
-				expect(sitemap).not.toContain("changelog-latest.json");
-			} finally {
-				if (fs.existsSync(data.output)) {
-					await fs.promises.rm(data.output, { recursive: true, force: true });
-				}
-			}
+			const sitemap = getFileText(
+				renderSiteMapPage(data, new DoculaOptions()),
+				"sitemap.xml",
+			);
+			expect(sitemap).not.toContain("changelog.json");
+			expect(sitemap).not.toContain("changelog-latest.json");
 		});
 	});
 
 	describe("Docula Builder - Build Changelog Latest Feed JSON", () => {
-		it("should build changelog-latest.json limited to changelogPerPage entries", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
-			builder.options.changelogPerPage = 2;
+		it("should build changelog-latest.json limited to changelogPerPage entries", () => {
+			const options = new DoculaOptions();
+			options.changelogPerPage = 2;
 			const data: DoculaData = {
 				...defaultPathFields,
 				siteUrl: "http://foo.com",
@@ -1729,7 +1420,7 @@ describe("DoculaBuilder - Changelog", () => {
 				siteDescription: "Site description",
 				sitePath: "test/fixtures/changelog-site",
 				templatePath: "test/fixtures/template-example",
-				output: makeTempDir("changelog-latest-json-test"),
+				output: "",
 				changelogEntries: [
 					{
 						title: "Release v3.0",
@@ -1767,36 +1458,23 @@ describe("DoculaBuilder - Changelog", () => {
 				],
 			};
 
-			if (fs.existsSync(data.output)) {
-				await fs.promises.rm(data.output, { recursive: true, force: true });
-			}
+			const raw = getFileText(
+				renderChangelogLatestFeedJson(data, options),
+				"changelog-latest.json",
+			);
+			const feed = JSON.parse(raw);
 
-			try {
-				await builder.buildChangelogLatestFeedJson(data);
-				const raw = await fs.promises.readFile(
-					`${data.output}/changelog-latest.json`,
-					"utf8",
-				);
-				const feed = JSON.parse(raw);
-
-				expect(feed.version).toBe("https://jsonfeed.org/version/1.1");
-				expect(feed.title).toBe("My Site");
-				expect(feed.feed_url).toBe("http://foo.com/changelog-latest.json");
-				expect(feed.items).toHaveLength(2);
-				expect(feed.items[0].id).toBe("release-v3-0");
-				expect(feed.items[1].id).toBe("release-v2-0");
-			} finally {
-				if (fs.existsSync(data.output)) {
-					await fs.promises.rm(data.output, { recursive: true, force: true });
-				}
-			}
+			expect(feed.version).toBe("https://jsonfeed.org/version/1.1");
+			expect(feed.title).toBe("My Site");
+			expect(feed.feed_url).toBe("http://foo.com/changelog-latest.json");
+			expect(feed.items).toHaveLength(2);
+			expect(feed.items[0].id).toBe("release-v3-0");
+			expect(feed.items[1].id).toBe("release-v2-0");
 		});
 
-		it("should include all entries when fewer than changelogPerPage", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
-			builder.options.changelogPerPage = 20;
+		it("should include all entries when fewer than changelogPerPage", () => {
+			const options = new DoculaOptions();
+			options.changelogPerPage = 20;
 			const data: DoculaData = {
 				...defaultPathFields,
 				siteUrl: "http://foo.com",
@@ -1804,7 +1482,7 @@ describe("DoculaBuilder - Changelog", () => {
 				siteDescription: "Beautiful Website for Your Projects",
 				sitePath: "test/fixtures/changelog-site",
 				templatePath: "test/fixtures/template-example",
-				output: makeTempDir("changelog-latest-json-all-test"),
+				output: "",
 				changelogEntries: [
 					{
 						title: "Release v1.0",
@@ -1820,31 +1498,17 @@ describe("DoculaBuilder - Changelog", () => {
 				],
 			};
 
-			if (fs.existsSync(data.output)) {
-				await fs.promises.rm(data.output, { recursive: true, force: true });
-			}
+			const raw = getFileText(
+				renderChangelogLatestFeedJson(data, options),
+				"changelog-latest.json",
+			);
+			const feed = JSON.parse(raw);
 
-			try {
-				await builder.buildChangelogLatestFeedJson(data);
-				const raw = await fs.promises.readFile(
-					`${data.output}/changelog-latest.json`,
-					"utf8",
-				);
-				const feed = JSON.parse(raw);
-
-				expect(feed.items).toHaveLength(1);
-				expect(feed.items[0].id).toBe("release-v1-0");
-			} finally {
-				if (fs.existsSync(data.output)) {
-					await fs.promises.rm(data.output, { recursive: true, force: true });
-				}
-			}
+			expect(feed.items).toHaveLength(1);
+			expect(feed.items[0].id).toBe("release-v1-0");
 		});
 
-		it("should not create file when changelogEntries is empty", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
+		it("should not create file when changelogEntries is empty", () => {
 			const data: DoculaData = {
 				...defaultPathFields,
 				siteUrl: "http://foo.com",
@@ -1852,30 +1516,16 @@ describe("DoculaBuilder - Changelog", () => {
 				siteDescription: "Beautiful Website for Your Projects",
 				sitePath: "test/fixtures/changelog-site",
 				templatePath: "test/fixtures/template-example",
-				output: makeTempDir("changelog-latest-json-empty-test"),
+				output: "",
 				changelogEntries: [],
 			};
 
-			if (fs.existsSync(data.output)) {
-				await fs.promises.rm(data.output, { recursive: true, force: true });
-			}
-
-			try {
-				await builder.buildChangelogLatestFeedJson(data);
-				expect(fs.existsSync(`${data.output}/changelog-latest.json`)).toBe(
-					false,
-				);
-			} finally {
-				if (fs.existsSync(data.output)) {
-					await fs.promises.rm(data.output, { recursive: true, force: true });
-				}
-			}
+			expect(renderChangelogLatestFeedJson(data, new DoculaOptions())).toEqual(
+				[],
+			);
 		});
 
-		it("should not create file when changelogEntries is undefined", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
+		it("should not create file when changelogEntries is undefined", () => {
 			const data: DoculaData = {
 				...defaultPathFields,
 				siteUrl: "http://foo.com",
@@ -1883,23 +1533,12 @@ describe("DoculaBuilder - Changelog", () => {
 				siteDescription: "Beautiful Website for Your Projects",
 				sitePath: "test/fixtures/changelog-site",
 				templatePath: "test/fixtures/template-example",
-				output: makeTempDir("changelog-latest-json-undef-test"),
+				output: "",
 			};
 
-			if (fs.existsSync(data.output)) {
-				await fs.promises.rm(data.output, { recursive: true, force: true });
-			}
-
-			try {
-				await builder.buildChangelogLatestFeedJson(data);
-				expect(fs.existsSync(`${data.output}/changelog-latest.json`)).toBe(
-					false,
-				);
-			} finally {
-				if (fs.existsSync(data.output)) {
-					await fs.promises.rm(data.output, { recursive: true, force: true });
-				}
-			}
+			expect(renderChangelogLatestFeedJson(data, new DoculaOptions())).toEqual(
+				[],
+			);
 		});
 	});
 });

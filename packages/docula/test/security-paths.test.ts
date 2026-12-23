@@ -2,13 +2,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { Hashery } from "hashery";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DoculaBuilder, type DoculaData } from "../src/builder.js";
+import { DoculaBuilder } from "../src/builder.js";
 import {
 	hasAssetsChanged,
 	hashFile,
 	hashSourceFiles,
 	loadBuildManifest,
 } from "../src/builder-cache.js";
+import { getChangelogEntries } from "../src/builder-changelog.js";
 import {
 	type DoculaAssetGroup,
 	listAssets,
@@ -887,14 +888,11 @@ describe("security path confinement", () => {
 		fs.writeFileSync(outsideFile, "OUTSIDE");
 		fs.symlinkSync(outsideFile, path.join(sitePath, "robots.txt"));
 
-		// The site data comes from a load before the file became a link.
-		const builder = new DoculaBuilder(makeOptions(sitePath, output));
+		// The list of files comes from a load before the file became a link.
 		await expect(
-			builder.buildRobotsPage({
-				sitePath,
-				output,
-				hasRobotsTxt: true,
-			} as DoculaData),
+			writeOutputFiles({ sitePath, templatePath: "", output }, [
+				{ path: "robots.txt", source: "robots.txt" },
+			]),
 		).rejects.toThrow(
 			"Source is not a regular file inside the site folder: robots.txt",
 		);
@@ -1467,9 +1465,8 @@ describe("changelog cache reparse", () => {
 		);
 		const changelogPath = path.join(sitePath, "changelog");
 		fs.symlinkSync(outside, changelogPath);
-		const builder = new DoculaBuilder(
-			Object.assign(new DoculaOptions(), { quiet: true }),
-		);
-		expect(builder.getChangelogEntries(loadSiteFiles(sitePath))).toEqual([]);
+		expect(
+			getChangelogEntries(loadSiteFiles(sitePath), new DoculaOptions()),
+		).toEqual([]);
 	});
 });

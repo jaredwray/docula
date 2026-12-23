@@ -1,10 +1,15 @@
 import fs from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DoculaBuilder, type DoculaData } from "../src/builder.js";
+import { getDocuments } from "../src/builder-documents.js";
+import { renderLlmsFiles } from "../src/builder-llm.js";
+import { renderSiteMapPage } from "../src/builder-seo.js";
+import { DoculaConsole } from "../src/console.js";
 import { DoculaOptions } from "../src/options.js";
 import { loadOpenApiSpecFile, loadSiteFiles } from "../src/site-loader.js";
 import {
 	cleanupAfterEachBuildOnly,
+	getFileText,
 	makeTempDir,
 	setupGithubMock,
 } from "./test-helpers.js";
@@ -22,6 +27,9 @@ const defaultPathFields = {
 };
 
 describe("DoculaBuilder - LLM", () => {
+	const console = new DoculaConsole();
+	console.quiet = true;
+
 	const _makeDoculaData = (): DoculaData => ({
 		...defaultPathFields,
 		siteUrl: "http://foo.com",
@@ -41,10 +49,6 @@ describe("DoculaBuilder - LLM", () => {
 
 	describe("Docula Builder - LLM Files", () => {
 		it("should generate llms.txt and llms-full.txt for docs-only sites", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
-			const output = makeTempDir("llms-docs-only");
 			const data: DoculaData = {
 				...defaultPathFields,
 				siteUrl: "http://foo.com",
@@ -52,50 +56,35 @@ describe("DoculaBuilder - LLM", () => {
 				siteDescription: "Beautiful Website for Your Projects",
 				sitePath: "test/fixtures/multi-page-site",
 				templatePath: "test/fixtures/template-example",
-				output,
+				output: "",
 			};
 
-			data.documents = builder.getDocuments(
+			data.documents = getDocuments(
 				loadSiteFiles("test/fixtures/multi-page-site"),
 				data,
+				new DoculaOptions(),
 			);
 
-			await fs.promises.rm(output, { recursive: true, force: true });
+			const files = await renderLlmsFiles(new DoculaOptions(), console, data);
 
-			try {
-				await builder.buildLlmsFiles(data);
+			const llms = getFileText(files, "llms.txt");
+			const llmsFull = getFileText(files, "llms-full.txt");
 
-				expect(fs.existsSync(`${output}/llms.txt`)).toBe(true);
-				expect(fs.existsSync(`${output}/llms-full.txt`)).toBe(true);
-
-				const llms = await fs.promises.readFile(`${output}/llms.txt`, "utf8");
-				const llmsFull = await fs.promises.readFile(
-					`${output}/llms-full.txt`,
-					"utf8",
-				);
-
-				expect(llms).toContain(
-					"[Full LLM Content](http://foo.com/llms-full.txt)",
-				);
-				expect(llms).toContain("## Documentation");
-				expect(llms).toContain("(http://foo.com/docs/");
-				expect(llmsFull).toContain("## Documentation");
-				expect(llmsFull).toContain("## API Reference");
-				expect(llmsFull).toContain("## Changelog");
-				expect(llmsFull).toContain("## Beautiful Website for Your Projects");
-				expect(llmsFull).toContain(
-					"### docula\nURL: http://foo.com/docs/front-matter/\nDescription: Beautiful Website for Your Projects\n\n## Beautiful Website for Your Projects",
-				);
-			} finally {
-				await fs.promises.rm(output, { recursive: true, force: true });
-			}
+			expect(llms).toContain(
+				"[Full LLM Content](http://foo.com/llms-full.txt)",
+			);
+			expect(llms).toContain("## Documentation");
+			expect(llms).toContain("(http://foo.com/docs/");
+			expect(llmsFull).toContain("## Documentation");
+			expect(llmsFull).toContain("## API Reference");
+			expect(llmsFull).toContain("## Changelog");
+			expect(llmsFull).toContain("## Beautiful Website for Your Projects");
+			expect(llmsFull).toContain(
+				"### docula\nURL: http://foo.com/docs/front-matter/\nDescription: Beautiful Website for Your Projects\n\n## Beautiful Website for Your Projects",
+			);
 		});
 
 		it("should include API link and local OpenAPI spec text in llms-full.txt", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
-			const output = makeTempDir("llms-api-local-spec");
 			const data: DoculaData = {
 				...defaultPathFields,
 				siteUrl: "http://foo.com",
@@ -103,7 +92,7 @@ describe("DoculaBuilder - LLM", () => {
 				siteDescription: "Beautiful Website for Your Projects",
 				sitePath: "test/fixtures/mega-page-site-no-home-page",
 				templatePath: "templates/modern",
-				output,
+				output: "",
 				openApiSpecs: [
 					{
 						name: "API Reference",
@@ -117,33 +106,21 @@ describe("DoculaBuilder - LLM", () => {
 				hasApi: true,
 			};
 
-			await fs.promises.rm(output, { recursive: true, force: true });
+			const llmsFull = getFileText(
+				await renderLlmsFiles(new DoculaOptions(), console, data),
+				"llms-full.txt",
+			);
 
-			try {
-				await builder.buildLlmsFiles(data);
-
-				const llmsFull = await fs.promises.readFile(
-					`${output}/llms-full.txt`,
-					"utf8",
-				);
-
-				expect(llmsFull).toContain("## API Reference");
-				expect(llmsFull).toContain("URL: http://foo.com/api");
-				expect(llmsFull).toContain(
-					"OpenAPI Spec URL: http://foo.com/api/swagger.json",
-				);
-				expect(llmsFull).toContain('"openapi": "3.0.3"');
-				expect(llmsFull).toContain("Mock HTTP API");
-			} finally {
-				await fs.promises.rm(output, { recursive: true, force: true });
-			}
+			expect(llmsFull).toContain("## API Reference");
+			expect(llmsFull).toContain("URL: http://foo.com/api");
+			expect(llmsFull).toContain(
+				"OpenAPI Spec URL: http://foo.com/api/swagger.json",
+			);
+			expect(llmsFull).toContain('"openapi": "3.0.3"');
+			expect(llmsFull).toContain("Mock HTTP API");
 		});
 
 		it("should fall back to OpenAPI URL and preserve non-index doc URLs", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
-			const output = makeTempDir("llms-openapi-fallback");
 			const data: DoculaData = {
 				...defaultPathFields,
 				siteUrl: "http://foo.com/",
@@ -151,7 +128,7 @@ describe("DoculaBuilder - LLM", () => {
 				siteDescription: "Beautiful Website for Your Projects",
 				sitePath: "test/fixtures/single-page-site",
 				templatePath: "test/fixtures/template-example",
-				output,
+				output: "",
 				openApiSpecs: [{ name: "API Reference", url: "openapi.json?raw=1" }],
 				hasApi: true,
 				documents: [
@@ -171,31 +148,18 @@ describe("DoculaBuilder - LLM", () => {
 				],
 			};
 
-			await fs.promises.rm(output, { recursive: true, force: true });
+			const files = await renderLlmsFiles(new DoculaOptions(), console, data);
 
-			try {
-				await builder.buildLlmsFiles(data);
+			const llms = getFileText(files, "llms.txt");
+			const llmsFull = getFileText(files, "llms-full.txt");
 
-				const llms = await fs.promises.readFile(`${output}/llms.txt`, "utf8");
-				const llmsFull = await fs.promises.readFile(
-					`${output}/llms-full.txt`,
-					"utf8",
-				);
-
-				expect(llms).toContain("[Guide](http://foo.com/guide.html)");
-				expect(llmsFull).toContain(
-					"OpenAPI Spec URL: http://foo.com/openapi.json?raw=1",
-				);
-			} finally {
-				await fs.promises.rm(output, { recursive: true, force: true });
-			}
+			expect(llms).toContain("[Guide](http://foo.com/guide.html)");
+			expect(llmsFull).toContain(
+				"OpenAPI Spec URL: http://foo.com/openapi.json?raw=1",
+			);
 		});
 
 		it("should handle API section without openApiUrl", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
-			const output = makeTempDir("llms-api-no-openapi");
 			const data: DoculaData = {
 				...defaultPathFields,
 				siteUrl: "http://foo.com",
@@ -203,32 +167,20 @@ describe("DoculaBuilder - LLM", () => {
 				siteDescription: "Beautiful Website for Your Projects",
 				sitePath: "test/fixtures/single-page-site",
 				templatePath: "test/fixtures/template-example",
-				output,
+				output: "",
 				hasApi: true,
 			};
 
-			await fs.promises.rm(output, { recursive: true, force: true });
-
-			try {
-				await builder.buildLlmsFiles(data);
-
-				const llmsFull = await fs.promises.readFile(
-					`${output}/llms-full.txt`,
-					"utf8",
-				);
-				expect(llmsFull).toContain("## API Reference");
-				expect(llmsFull).toContain("URL: http://foo.com/api");
-				expect(llmsFull).not.toContain("OpenAPI Spec URL:");
-			} finally {
-				await fs.promises.rm(output, { recursive: true, force: true });
-			}
+			const llmsFull = getFileText(
+				await renderLlmsFiles(new DoculaOptions(), console, data),
+				"llms-full.txt",
+			);
+			expect(llmsFull).toContain("## API Reference");
+			expect(llmsFull).toContain("URL: http://foo.com/api");
+			expect(llmsFull).not.toContain("OpenAPI Spec URL:");
 		});
 
 		it("should handle openApiUrl with query-only path", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
-			const output = makeTempDir("llms-openapi-query-only");
 			const data: DoculaData = {
 				...defaultPathFields,
 				siteUrl: "http://foo.com",
@@ -236,24 +188,16 @@ describe("DoculaBuilder - LLM", () => {
 				siteDescription: "Beautiful Website for Your Projects",
 				sitePath: "test/fixtures/single-page-site",
 				templatePath: "test/fixtures/template-example",
-				output,
+				output: "",
 				openApiSpecs: [{ name: "API Reference", url: "?raw=1" }],
 				hasApi: true,
 			};
 
-			await fs.promises.rm(output, { recursive: true, force: true });
-
-			try {
-				await builder.buildLlmsFiles(data);
-
-				const llmsFull = await fs.promises.readFile(
-					`${output}/llms-full.txt`,
-					"utf8",
-				);
-				expect(llmsFull).toContain("OpenAPI Spec URL: http://foo.com/?raw=1");
-			} finally {
-				await fs.promises.rm(output, { recursive: true, force: true });
-			}
+			const llmsFull = getFileText(
+				await renderLlmsFiles(new DoculaOptions(), console, data),
+				"llms-full.txt",
+			);
+			expect(llmsFull).toContain("OpenAPI Spec URL: http://foo.com/?raw=1");
 		});
 
 		it("should print the URL of the published copy of a local spec file", async () => {
@@ -345,10 +289,6 @@ describe("DoculaBuilder - LLM", () => {
 		});
 
 		it("should include changelog landing and only latest 20 entries in llms.txt", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
-			const output = makeTempDir("llms-changelog-index");
 			const changelogEntries = Array.from({ length: 25 }, (_, index) => ({
 				title: `Entry ${index + 1}`,
 				date: `2025-01-${String(index + 1).padStart(2, "0")}`,
@@ -367,46 +307,37 @@ describe("DoculaBuilder - LLM", () => {
 				siteDescription: "Beautiful Website for Your Projects",
 				sitePath: "test/fixtures/changelog-site",
 				templatePath: "test/fixtures/template-example",
-				output,
+				output: "",
 				hasChangelog: true,
 				changelogEntries,
 			};
 
-			await fs.promises.rm(output, { recursive: true, force: true });
+			const llms = getFileText(
+				await renderLlmsFiles(new DoculaOptions(), console, data),
+				"llms.txt",
+			);
+			const changelogLines = llms.split("\n").filter((line) => {
+				const urlMatch = line.match(/\((https?:\/\/[^)\s]+)\)/);
+				if (!urlMatch) {
+					return false;
+				}
 
-			try {
-				await builder.buildLlmsFiles(data);
+				const parsedUrl = new URL(urlMatch[1]);
+				return (
+					parsedUrl.host === "foo.com" &&
+					parsedUrl.pathname.startsWith("/changelog/entry-")
+				);
+			});
 
-				const llms = await fs.promises.readFile(`${output}/llms.txt`, "utf8");
-				const changelogLines = llms.split("\n").filter((line) => {
-					const urlMatch = line.match(/\((https?:\/\/[^)\s]+)\)/);
-					if (!urlMatch) {
-						return false;
-					}
-
-					const parsedUrl = new URL(urlMatch[1]);
-					return (
-						parsedUrl.host === "foo.com" &&
-						parsedUrl.pathname.startsWith("/changelog/entry-")
-					);
-				});
-
-				expect(llms).toContain("- [Changelog](http://foo.com/changelog)");
-				expect(changelogLines).toHaveLength(20);
-				expect(llms).toContain("Entry 1");
-				expect(llms).toContain("Entry 20");
-				expect(llms).not.toContain("Entry 21");
-				expect(llms).not.toContain("Entry 25");
-			} finally {
-				await fs.promises.rm(output, { recursive: true, force: true });
-			}
+			expect(llms).toContain("- [Changelog](http://foo.com/changelog)");
+			expect(changelogLines).toHaveLength(20);
+			expect(llms).toContain("Entry 1");
+			expect(llms).toContain("Entry 20");
+			expect(llms).not.toContain("Entry 21");
+			expect(llms).not.toContain("Entry 25");
 		});
 
 		it("should include all changelog entries in llms-full.txt", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
-			const output = makeTempDir("llms-full-changelog");
 			const changelogEntries = Array.from({ length: 25 }, (_, index) => ({
 				title: `Entry ${index + 1}`,
 				date: `2025-01-${String(index + 1).padStart(2, "0")}`,
@@ -425,29 +356,21 @@ describe("DoculaBuilder - LLM", () => {
 				siteDescription: "Beautiful Website for Your Projects",
 				sitePath: "test/fixtures/changelog-site",
 				templatePath: "test/fixtures/template-example",
-				output,
+				output: "",
 				hasChangelog: true,
 				changelogEntries,
 			};
 
-			await fs.promises.rm(output, { recursive: true, force: true });
+			const llmsFull = getFileText(
+				await renderLlmsFiles(new DoculaOptions(), console, data),
+				"llms-full.txt",
+			);
+			const entryHeadings = llmsFull
+				.split("\n")
+				.filter((line) => line.startsWith("### Entry "));
 
-			try {
-				await builder.buildLlmsFiles(data);
-
-				const llmsFull = await fs.promises.readFile(
-					`${output}/llms-full.txt`,
-					"utf8",
-				);
-				const entryHeadings = llmsFull
-					.split("\n")
-					.filter((line) => line.startsWith("### Entry "));
-
-				expect(entryHeadings).toHaveLength(25);
-				expect(llmsFull).toContain("Content 25");
-			} finally {
-				await fs.promises.rm(output, { recursive: true, force: true });
-			}
+			expect(entryHeadings).toHaveLength(25);
+			expect(llmsFull).toContain("Content 25");
 		});
 
 		it("should copy custom llms files when they exist in site path", async () => {
@@ -509,8 +432,6 @@ describe("DoculaBuilder - LLM", () => {
 			options.quiet = true;
 			options.enableLlmsTxt = false;
 			options.quiet = true;
-			const builder = new DoculaBuilder(options);
-			const output = makeTempDir("llms-disabled");
 			const data: DoculaData = {
 				...defaultPathFields,
 				siteUrl: "http://foo.com",
@@ -518,25 +439,13 @@ describe("DoculaBuilder - LLM", () => {
 				siteDescription: "Beautiful Website for Your Projects",
 				sitePath: "test/fixtures/multi-page-site",
 				templatePath: "test/fixtures/template-example",
-				output,
+				output: "",
 			};
 
-			await fs.promises.rm(output, { recursive: true, force: true });
-
-			try {
-				await builder.buildLlmsFiles(data);
-				expect(fs.existsSync(`${output}/llms.txt`)).toBe(false);
-				expect(fs.existsSync(`${output}/llms-full.txt`)).toBe(false);
-			} finally {
-				await fs.promises.rm(output, { recursive: true, force: true });
-			}
+			expect(await renderLlmsFiles(options, console, data)).toEqual([]);
 		});
 
-		it("should not include llms files in sitemap.xml", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
-			const output = makeTempDir("sitemap-no-llms");
+		it("should not include llms files in sitemap.xml", () => {
 			const data: DoculaData = {
 				...defaultPathFields,
 				siteUrl: "http://foo.com",
@@ -544,7 +453,7 @@ describe("DoculaBuilder - LLM", () => {
 				siteDescription: "Beautiful Website for Your Projects",
 				sitePath: "test/fixtures/changelog-site",
 				templatePath: "test/fixtures/template-example",
-				output,
+				output: "",
 				openApiSpecs: [{ name: "API Reference", url: "/api/swagger.json" }],
 				hasApi: true,
 				hasChangelog: true,
@@ -583,26 +492,15 @@ describe("DoculaBuilder - LLM", () => {
 				},
 			};
 
-			await fs.promises.rm(output, { recursive: true, force: true });
-
-			try {
-				await builder.buildSiteMapPage(data);
-				const sitemap = await fs.promises.readFile(
-					`${output}/sitemap.xml`,
-					"utf8",
-				);
-				expect(sitemap).not.toContain("llms.txt");
-				expect(sitemap).not.toContain("llms-full.txt");
-			} finally {
-				await fs.promises.rm(output, { recursive: true, force: true });
-			}
+			const sitemap = getFileText(
+				renderSiteMapPage(data, new DoculaOptions()),
+				"sitemap.xml",
+			);
+			expect(sitemap).not.toContain("llms.txt");
+			expect(sitemap).not.toContain("llms-full.txt");
 		});
 
 		it("should include remote spec URL in llms-full.txt for multi-spec with remote URL", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
-			const output = makeTempDir("llms-remote-multi-spec");
 			const data: DoculaData = {
 				...defaultPathFields,
 				siteUrl: "http://foo.com",
@@ -610,7 +508,7 @@ describe("DoculaBuilder - LLM", () => {
 				siteDescription: "Beautiful Website for Your Projects",
 				sitePath: "test/fixtures/multi-api-site",
 				templatePath: "test/fixtures/template-example",
-				output,
+				output: "",
 				openApiSpecs: [
 					{ name: "Local API", url: "/api/petstore/swagger.json" },
 					{ name: "Remote API", url: "https://mockhttp.org/docs/json" },
@@ -618,23 +516,15 @@ describe("DoculaBuilder - LLM", () => {
 				hasApi: true,
 			};
 
-			await fs.promises.rm(output, { recursive: true, force: true });
-
-			try {
-				await builder.buildLlmsFiles(data);
-
-				const llmsFull = await fs.promises.readFile(
-					`${output}/llms-full.txt`,
-					"utf8",
-				);
-				expect(llmsFull).toContain("### Local API");
-				expect(llmsFull).toContain("### Remote API");
-				expect(llmsFull).toContain(
-					"OpenAPI Spec URL: https://mockhttp.org/docs/json",
-				);
-			} finally {
-				await fs.promises.rm(output, { recursive: true, force: true });
-			}
+			const llmsFull = getFileText(
+				await renderLlmsFiles(new DoculaOptions(), console, data),
+				"llms-full.txt",
+			);
+			expect(llmsFull).toContain("### Local API");
+			expect(llmsFull).toContain("### Remote API");
+			expect(llmsFull).toContain(
+				"OpenAPI Spec URL: https://mockhttp.org/docs/json",
+			);
 		});
 	});
 });

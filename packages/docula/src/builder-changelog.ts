@@ -127,7 +127,7 @@ function parseChangelogEntry(
 	};
 }
 
-export function generateChangelogPreview(
+function generateChangelogPreview(
 	markdown: string,
 	maxLength = 500,
 	mdx = false,
@@ -284,7 +284,7 @@ export function generateChangelogPreview(
 	return new Writr(truncated, writrOptions).renderSync({ mdx });
 }
 
-export function convertReleaseToChangelogEntry(
+function convertReleaseToChangelogEntry(
 	// biome-ignore lint/suspicious/noExplicitAny: GitHub release object
 	release: Record<string, any>,
 	options: DoculaSiteOptions,

@@ -133,22 +133,6 @@ async function renderCombinedApi(
 	return { content, specFiles };
 }
 
-async function renderApi(
-	renderTemplate: DoculaRenderTemplate,
-	data: DoculaData,
-): Promise<RenderedApi> {
-	if (!data.openApiSpecs?.[0]?.url || !data.templates?.api) {
-		throw new Error("No API template or openApiUrl found");
-	}
-
-	return renderCombinedApi(
-		renderTemplate,
-		data,
-		data.openApiSpecs,
-		data.templates.api,
-	);
-}
-
 /**
  * Put the local spec files before the API page.
  */
@@ -157,13 +141,6 @@ function toApiFiles(
 	pagePath: string,
 ): DoculaOutputFile[] {
 	return [...rendered.specFiles, { path: pagePath, content: rendered.content }];
-}
-
-export async function renderApiContent(
-	renderTemplate: DoculaRenderTemplate,
-	data: DoculaData,
-): Promise<string> {
-	return (await renderApi(renderTemplate, data)).content;
 }
 
 export async function renderAllApiPages(
@@ -189,23 +166,21 @@ export async function renderAllApiPages(
 	);
 }
 
-export async function renderApiPage(
-	renderTemplate: DoculaRenderTemplate,
-	data: DoculaData,
-): Promise<DoculaOutputFile[]> {
-	if (!data.openApiSpecs?.[0]?.url || !data.templates?.api) {
-		return [];
-	}
-
-	return toApiFiles(
-		await renderApi(renderTemplate, data),
-		toOutputPath(data.apiPath, "index.html"),
-	);
-}
-
 export async function renderApiHomePage(
 	renderTemplate: DoculaRenderTemplate,
 	data: DoculaData,
 ): Promise<DoculaOutputFile[]> {
-	return toApiFiles(await renderApi(renderTemplate, data), "index.html");
+	if (!data.openApiSpecs?.[0]?.url || !data.templates?.api) {
+		throw new Error("No API template or openApiUrl found");
+	}
+
+	return toApiFiles(
+		await renderCombinedApi(
+			renderTemplate,
+			data,
+			data.openApiSpecs,
+			data.templates.api,
+		),
+		"index.html",
+	);
 }

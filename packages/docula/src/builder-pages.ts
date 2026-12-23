@@ -75,7 +75,7 @@ export async function renderDocsHomePage(
 	return [{ path: "index.html", content: documentContent }];
 }
 
-export async function renderReadmeSection(data: DoculaData): Promise<string> {
+async function renderReadmeSection(data: DoculaData): Promise<string> {
 	let htmlReadme = "";
 	if (data.readmeContent !== undefined) {
 		// Strip leading h1 heading so the rendered single-page does not
@@ -89,7 +89,7 @@ export async function renderReadmeSection(data: DoculaData): Promise<string> {
 	return htmlReadme;
 }
 
-export async function renderAnnouncementSection(
+async function renderAnnouncementSection(
 	data: DoculaData,
 ): Promise<string | undefined> {
 	if (data.announcementContent !== undefined) {

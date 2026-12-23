@@ -1,6 +1,6 @@
-import fs from "node:fs";
-import { afterEach, describe, expect, it } from "vitest";
-import { DoculaBuilder, type DoculaData } from "../src/builder.js";
+import { describe, expect, it } from "vitest";
+import type { DoculaData } from "../src/builder.js";
+import { getDocuments } from "../src/builder-documents.js";
 import {
 	decodeEntities,
 	extractSections,
@@ -14,7 +14,7 @@ import { DoculaConsole } from "../src/console.js";
 import { DoculaOptions } from "../src/options.js";
 import { loadSiteFiles } from "../src/site-loader.js";
 import type { DoculaChangelogEntry, DoculaDocument } from "../src/types.js";
-import { removeTempDirAsync } from "./test-helpers.js";
+import { getFileText } from "./test-helpers.js";
 
 const defaultPathFields = {
 	baseUrl: "",
@@ -359,36 +359,29 @@ describe("builder-search", () => {
 		});
 	});
 
-	describe("DoculaBuilder integration", () => {
-		afterEach(async () => {
-			await removeTempDirAsync("test/temp/search-builder");
-		});
-
-		it("builds a search index from real parsed documents", async () => {
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), { quiet: true }),
-			);
-			const output = "test/temp/search-builder";
-			const data: DoculaData = {
-				...baseData,
-				output,
-				enableSearch: true,
-			};
-			data.documents = builder.getDocuments(
+	describe("search index of a site", () => {
+		it("builds a search index from real parsed documents", () => {
+			const console = new DoculaConsole();
+			console.quiet = true;
+			const data: DoculaData = { ...baseData, enableSearch: true };
+			data.documents = getDocuments(
 				loadSiteFiles("test/fixtures/multi-page-site"),
 				data,
+				new DoculaOptions(),
 			);
 
-			await builder.buildSearchIndex(data);
+			const index = getFileText(
+				renderSearchIndex(console, data),
+				SEARCH_INDEX_FILENAME,
+			);
 
-			const filePath = `${output}/${SEARCH_INDEX_FILENAME}`;
-			expect(fs.existsSync(filePath)).toBe(true);
-			const parsed = JSON.parse(
-				await fs.promises.readFile(filePath, "utf8"),
-			) as {
-				records: unknown[];
-			};
-			expect(parsed.records.length).toBeGreaterThan(0);
+			// The heading links come from the rendered Markdown
+			expect(JSON.parse(index).records).toContainEqual(
+				expect.objectContaining({
+					title: "Getting Started",
+					url: "/docs/front-matter/#getting-started",
+				}),
+			);
 		});
 	});
 });
