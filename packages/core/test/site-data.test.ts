@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createSiteData } from "../src/site-data.js";
 import { defaultSiteOptions } from "../src/site-options.js";
 import type { GithubData } from "../src/types.js";
-import { makeSiteFiles } from "./site-files-helper.js";
+import { makeSiteFiles } from "./test-helpers.js";
 
 const releases = [
 	{ tag_name: "v1.0.0", published_at: "2026-01-01T00:00:00Z", body: "One" },
@@ -22,6 +22,7 @@ describe("createSiteData", () => {
 				"llms-full.txt": "LLMS FULL",
 				"docs/guide.md": "---\ntitle: Guide\n---\nText",
 				"docs/api/users.md": "---\ntitle: Users\n---\nText",
+				"docs/images/logo.svg": "<svg/>",
 				"changelog/first.md": "---\ntitle: First\ndate: 2026-02-01\n---\nText",
 			}),
 			favicon: "favicon.ico",

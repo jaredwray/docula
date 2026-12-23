@@ -8,7 +8,7 @@ import {
 import {
 	type DoculaSiteFile,
 	type DoculaSiteFiles,
-	listFilesInDirectory,
+	listMarkdownFiles,
 } from "./site-files.js";
 import type { DoculaRenderTemplate } from "./template-engine.js";
 import type {
@@ -31,7 +31,7 @@ export function getChangelogEntries(
 	options: DoculaSiteOptions,
 ): DoculaChangelogEntry[] {
 	const entries: DoculaChangelogEntry[] = [];
-	for (const [filePath, file] of listFilesInDirectory(files, "changelog")) {
+	for (const [filePath, file] of listMarkdownFiles(files, "changelog")) {
 		const entry = parseChangelogEntry(filePath, file, options);
 		if (entry.draft) {
 			continue;

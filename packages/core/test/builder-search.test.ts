@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import type { DoculaData } from "../src/builder.js";
 import { getDocuments } from "../src/builder-documents.js";
 import {
 	decodeEntities,
@@ -10,11 +9,13 @@ import {
 	stripHtml,
 	stripIndexHtml,
 } from "../src/builder-search.js";
-import { DoculaConsole } from "../src/console.js";
-import { loadSiteFiles } from "../src/site-loader.js";
 import { defaultSiteOptions } from "../src/site-options.js";
-import type { DoculaChangelogEntry, DoculaDocument } from "../src/types.js";
-import { getFileText } from "./test-helpers.js";
+import type {
+	DoculaChangelogEntry,
+	DoculaData,
+	DoculaDocument,
+} from "../src/types.js";
+import { getFileText, loadSiteFiles, silentLogger } from "./test-helpers.js";
 
 const defaultPathFields = {
 	baseUrl: "",
@@ -317,11 +318,8 @@ describe("builder-search", () => {
 	});
 
 	describe("renderSearchIndex", () => {
-		const console = new DoculaConsole();
-		console.quiet = true;
-
 		it("renders no file when search is disabled", () => {
-			const files = renderSearchIndex(console, {
+			const files = renderSearchIndex(silentLogger, {
 				...baseData,
 				enableSearch: false,
 				documents: [makeDocument({ generatedHtml: "<p>x</p>" })],
@@ -330,7 +328,7 @@ describe("builder-search", () => {
 		});
 
 		it("renders the search index json when enabled", () => {
-			const files = renderSearchIndex(console, {
+			const files = renderSearchIndex(silentLogger, {
 				...baseData,
 				enableSearch: true,
 				documents: [
@@ -358,17 +356,15 @@ describe("builder-search", () => {
 
 	describe("search index of a site", () => {
 		it("builds a search index from real parsed documents", () => {
-			const console = new DoculaConsole();
-			console.quiet = true;
 			const data: DoculaData = { ...baseData, enableSearch: true };
 			data.documents = getDocuments(
-				loadSiteFiles("test/fixtures/multi-page-site"),
+				loadSiteFiles("../docula/test/fixtures/multi-page-site"),
 				data,
 				defaultSiteOptions,
 			);
 
 			const index = getFileText(
-				renderSearchIndex(console, data),
+				renderSearchIndex(silentLogger, data),
 				SEARCH_INDEX_FILENAME,
 			);
 

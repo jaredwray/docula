@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
+import type { DoculaOutputFile } from "@docula/core";
 import { assertInsideOutput, isConfinedRegularFile } from "./path-checks.js";
-import type { DoculaOutputFile } from "./types.js";
 
 /**
  * A file that a build copies as it is.

@@ -3,7 +3,7 @@ import { createSiteData } from "../src/site-data.js";
 import { defaultSiteOptions } from "../src/site-options.js";
 import { renderSite } from "../src/site-render.js";
 import type { DoculaOpenApiSpecEntry, DoculaOutputFile } from "../src/types.js";
-import { makeSiteFiles } from "./site-files-helper.js";
+import { makeSiteFiles } from "./test-helpers.js";
 
 const flags =
 	"api={{hasApi}} changelog={{hasChangelog}} search={{enableSearch}}";
@@ -157,6 +157,78 @@ describe("renderSite", () => {
 		});
 
 		expect(toTexts(files)["index.html"]).toContain("<p>Welcome</p>");
+	});
+
+	it("renders the Markdown descriptions of an API", async () => {
+		const content = JSON.stringify({
+			openapi: "3.0.0",
+			info: { title: "Users", description: "The **main** API" },
+			tags: [{ name: "Users", description: "All _users_" }],
+			paths: {
+				"/users": {
+					get: { tags: ["Users"], description: "List `users`", responses: {} },
+				},
+			},
+		});
+		const files = await renderSite({
+			data: await makeData(readme, [
+				{ name: "API", url: "/api/swagger.json", remoteContent: content },
+			]),
+			options: defaultSiteOptions,
+			templates: new Map([
+				...templates,
+				[
+					"api.hbs",
+					"{{#with apiSpec}}{{{info.description}}}{{#each groups}}{{{description}}}{{#each operations}}{{{description}}}{{/each}}{{/each}}{{/with}}",
+				],
+			]),
+		});
+
+		expect(toTexts(files)["api/index.html"].replaceAll("\n", "")).toBe(
+			"<p>The <strong>main</strong> API</p><p>All <em>users</em></p><p>List <code>users</code></p>",
+		);
+	});
+
+	it("gives each document page the URL of its source", async () => {
+		const files = await renderSite({
+			data: {
+				...(await makeData(docs)),
+				editPageUrl: "https://example.com/edit",
+			},
+			options: defaultSiteOptions,
+			templates: new Map([...templates, ["docs.hbs", "{{{editPageDocUrl}}}"]]),
+		});
+
+		expect(toTexts(files)).toMatchObject({
+			"index.html": "https://example.com/edit/guide.md",
+			"docs/guide/index.html": "https://example.com/edit/guide.md",
+		});
+	});
+
+	it("uses the path as the feed title of a document without a title", async () => {
+		const files = await renderSite({
+			data: await makeData({ "docs/plain.md": "Text" }),
+			options: defaultSiteOptions,
+			templates,
+		});
+
+		expect(toTexts(files)["feed.xml"]).toContain(
+			"<item><title>/docs/plain/index.html</title>",
+		);
+	});
+
+	it("uses the robots.txt file of the site", async () => {
+		const files = await renderSite({
+			data: await makeData({ ...readme, "robots.txt": "User-agent: x\n" }),
+			options: defaultSiteOptions,
+			templates,
+		});
+
+		expect(files).toContainEqual({
+			path: "robots.txt",
+			content: "User-agent: x\n",
+			source: "robots.txt",
+		});
 	});
 
 	it("puts the assets after the pages and before the LLM files", async () => {

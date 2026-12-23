@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import type { DoculaChangelogEntry, DoculaDocument } from "@docula/core";
 import type { LanguageModel } from "ai";
 import { white } from "colorette";
 import type { Hashery } from "hashery";
@@ -11,7 +12,6 @@ import {
 	isSafeCacheDirectory,
 	removeSymbolicLink,
 } from "./path-checks.js";
-import type { DoculaChangelogEntry, DoculaDocument } from "./types.js";
 
 const writrOptions: WritrOptions = {
 	throwOnEmitError: false,

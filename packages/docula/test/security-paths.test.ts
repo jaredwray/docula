@@ -9,7 +9,6 @@ import {
 	hashSourceFiles,
 	loadBuildManifest,
 } from "../src/builder-cache.js";
-import { getChangelogEntries } from "../src/builder-changelog.js";
 import {
 	type DoculaAssetGroup,
 	listAssets,
@@ -1483,8 +1482,6 @@ describe("changelog cache reparse", () => {
 		);
 		const changelogPath = path.join(sitePath, "changelog");
 		fs.symlinkSync(outside, changelogPath);
-		expect(
-			getChangelogEntries(loadSiteFiles(sitePath), new DoculaOptions()),
-		).toEqual([]);
+		expect([...loadSiteFiles(sitePath).keys()]).toEqual([]);
 	});
 });

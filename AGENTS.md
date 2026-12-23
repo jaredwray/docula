@@ -24,7 +24,8 @@ Docula is a documentation/website generator built with TypeScript and Node.js (>
 ## Structure
 
 - `packages/*/` - Workspace packages
-- `packages/docula/src/` - TypeScript source code for Docula
+- `packages/core/` - `@docula/core`, the in-memory rendering code. It does not use the disk.
+- `packages/docula/src/` - TypeScript source code for the CLI, the disk, and the network
 - `packages/docula/test/` - Tests for Docula
 - `packages/docula/templates/` - Handlebars templates
 - `site/` - Source files for docula.org

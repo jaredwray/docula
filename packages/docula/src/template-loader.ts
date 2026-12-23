@@ -1,6 +1,6 @@
 import fs from "node:fs";
+import { type DoculaTemplateFiles, partialFolders } from "@docula/core/html";
 import { isConfinedDirectory } from "./path-checks.js";
-import { type DoculaTemplateFiles, partialFolders } from "./template-files.js";
 
 /**
  * Read the page templates and the partials of a template folder into a file

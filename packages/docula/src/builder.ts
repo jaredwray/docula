@@ -1,8 +1,24 @@
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
+import type {
+	DoculaChangelogEntry,
+	DoculaData,
+	DoculaOpenApiSpecEntry,
+	GithubData,
+} from "@docula/core";
+import {
+	buildUrlPath,
+	createSiteData,
+	isRemoteUrl,
+	parseOpenApiSpec,
+} from "@docula/core";
+import {
+	type DoculaTemplateFiles,
+	findTemplateFile,
+	renderSite,
+} from "@docula/core/html";
 import { Hashery } from "hashery";
-import { parseOpenApiSpec } from "./api-parser.js";
 import {
 	createAIModel,
 	enrichChangelogEntries,
@@ -33,7 +49,6 @@ import {
 	type DoculaOutputTarget,
 	writeOutputFiles,
 } from "./builder-output.js";
-import { buildUrlPath, isRemoteUrl } from "./builder-utils.js";
 import { DoculaConsole } from "./console.js";
 import {
 	Github,
@@ -47,36 +62,24 @@ import {
 	isConfinedRegularFile,
 } from "./path-checks.js";
 import { safeFetch } from "./safe-fetch.js";
-import { createSiteData } from "./site-data.js";
 import {
 	findFaviconFile,
 	findSwaggerFiles,
 	loadOpenApiSpecFile,
 	loadSiteFiles,
 } from "./site-loader.js";
-import { renderSite } from "./site-render.js";
-import {
-	type DoculaTemplateFiles,
-	findTemplateFile,
-} from "./template-files.js";
 import { loadTemplateFiles } from "./template-loader.js";
 import { resolveTemplatePath } from "./template-resolver.js";
-import type {
-	DoculaChangelogEntry,
-	DoculaData,
-	DoculaOpenApiSpecEntry,
-	GithubData,
-} from "./types.js";
 
-// Re-export all types for backward compatibility
-export type { BuildManifest } from "./builder-cache.js";
 export type {
 	DoculaChangelogEntry,
 	DoculaData,
 	DoculaDocument,
 	DoculaSection,
 	DoculaTemplates,
-} from "./types.js";
+} from "@docula/core";
+// Re-export all types for backward compatibility
+export type { BuildManifest } from "./builder-cache.js";
 
 export type DoculaBuilderOptions = {
 	console?: DoculaConsole;

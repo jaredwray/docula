@@ -8,6 +8,7 @@ We release new versions of this project (maintenance/features) on a monthly cade
 ## Workspace packages
 
 The repository uses a pnpm workspace. The `docula` package is in `packages/docula/`.
+The `@docula/core` package is in `packages/core/`. It has the in-memory rendering code.
 The root commands `pnpm build` and `pnpm test` run the scripts in each workspace package.
 To build one package, run `pnpm --filter <package-name> build`.
 

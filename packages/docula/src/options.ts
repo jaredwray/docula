@@ -1,14 +1,14 @@
 import path from "node:path";
 import process from "node:process";
-import { hasUnsafePathSegment } from "./path-checks.js";
-import { defaultSiteOptions } from "./site-options.js";
 import type {
 	DoculaCookieAuth,
 	DoculaHeaderLink,
 	DoculaOpenGraph,
 	DoculaSection,
 	DoculaSiteOptions,
-} from "./types.js";
+} from "@docula/core";
+import { defaultSiteOptions } from "@docula/core";
+import { hasUnsafePathSegment } from "./path-checks.js";
 
 function trimSlashes(value: string): string {
 	let start = 0;

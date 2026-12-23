@@ -1080,7 +1080,7 @@ describe("API Parser", () => {
 		it("should parse the mega-page-site swagger fixture", () => {
 			const fs = require("node:fs");
 			const specJson = fs.readFileSync(
-				"test/fixtures/mega-page-site/api/swagger.json",
+				"../docula/test/fixtures/mega-page-site/api/swagger.json",
 				"utf8",
 			);
 			const result = parseOpenApiSpec(specJson);

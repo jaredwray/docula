@@ -1,5 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
+import type { DoculaData } from "@docula/core";
+import { toOutputPath } from "@docula/core";
 import type { Hashery } from "hashery";
 import {
 	ensureCacheInGitignore,
@@ -7,7 +9,6 @@ import {
 	listFilesRecursive,
 } from "./builder-cache.js";
 import type { DoculaOutputCopy, DoculaOutputTarget } from "./builder-output.js";
-import { toOutputPath } from "./builder-utils.js";
 import type { DoculaConsole } from "./console.js";
 import type { DoculaOptions } from "./options.js";
 import {
@@ -18,7 +19,6 @@ import {
 	toPosixPath,
 } from "./path-checks.js";
 import { findSwaggerFiles } from "./site-loader.js";
-import type { DoculaData } from "./types.js";
 
 function copyDirectory(source: string, target: string): void {
 	const files = fs.readdirSync(source);
