@@ -73,15 +73,12 @@ export function listAssets(
 	options: DoculaOptions,
 	target: DoculaOutputTarget,
 	data: DoculaData,
-	previousAssets: Record<string, string>,
 	currentAssets: Record<string, string>,
 ): DoculaAssetGroup[] {
 	const { sitePath, templatePath, output } = target;
 
-	// Record the hash of an asset, and tell if it is the hash of the last build
-	const hashAsset = (key: string, filePath: string): boolean => {
+	const hashAsset = (key: string, filePath: string) => {
 		currentAssets[key] = hashFile(hash, filePath);
-		return previousAssets[key] === currentAssets[key];
 	};
 
 	const listNamedAsset = (name: string, outputPath: string) => {
@@ -90,9 +87,8 @@ export function listAssets(
 			return [];
 		}
 
-		return [
-			{ path: outputPath, source: name, unchanged: hashAsset(name, filePath) },
-		];
+		hashAsset(name, filePath);
+		return [{ path: outputPath, source: name }];
 	};
 
 	const listTemplateFolder = (folder: string): DoculaAssetGroup[] => {
@@ -107,7 +103,6 @@ export function listAssets(
 					path: file,
 					source: file,
 					root: "template",
-					unchanged: hashAsset(file, `${templatePath}/${file}`),
 				})),
 				reportFolder: `${folder}/`,
 			},
@@ -142,19 +137,18 @@ export function listAssets(
 	if (isConfinedDirectory(`${sitePath}/public`, sitePath)) {
 		groups.push({
 			step: "Copying public folder...",
-			files: listPublicFiles(sitePath, "public", output).map((file) => ({
-				path: file.slice("public/".length),
-				source: file,
-				unchanged: hashAsset(file, `${sitePath}/${file}`),
-			})),
+			files: listPublicFiles(sitePath, "public", output).map((file) => {
+				hashAsset(file, `${sitePath}/${file}`);
+				return { path: file.slice("public/".length), source: file };
+			}),
 			reportFiles: true,
 		});
 	}
 
 	groups.push({
 		files: [
-			...listChangelogAssets(options, sitePath, data),
-			...listDocumentAssets(options, sitePath, data),
+			...listChangelogAssets(options, target, data),
+			...listDocumentAssets(options, target, data),
 		],
 	});
 
@@ -215,15 +209,16 @@ function listPublicFiles(
 
 function listChangelogAssets(
 	options: DoculaOptions,
-	sitePath: string,
+	target: DoculaOutputTarget,
 	data: DoculaData,
 ): DoculaOutputCopy[] {
+	const { sitePath, output } = target;
 	const changelogPath = `${sitePath}/changelog`;
 	if (!isConfinedDirectory(changelogPath, sitePath)) {
 		return [];
 	}
 
-	return listContentAssets(options, changelogPath).map((asset) => ({
+	return listContentAssets(options, changelogPath, output).map((asset) => ({
 		path: toOutputPath(data.changelogPath, toPosixPath(asset)),
 		source: `changelog/${toPosixPath(asset)}`,
 	}));
@@ -235,9 +230,10 @@ function listChangelogAssets(
  */
 function listDocumentAssets(
 	options: DoculaOptions,
-	sitePath: string,
+	target: DoculaOutputTarget,
 	data: DoculaData,
 ): DoculaOutputCopy[] {
+	const { sitePath, output } = target;
 	const results: DoculaOutputCopy[] = [];
 
 	/* v8 ignore next -- @preserve */
@@ -248,7 +244,7 @@ function listDocumentAssets(
 			continue;
 		}
 
-		for (const asset of listContentAssets(options, sourcePath)) {
+		for (const asset of listContentAssets(options, sourcePath, output)) {
 			if (
 				document.markdown.includes(asset) &&
 				isConfinedRegularFile(`${sourcePath}/${asset}`, sitePath)
@@ -267,9 +263,14 @@ function listDocumentAssets(
 	return results;
 }
 
+/**
+ * List the assets in a content folder. The list does not have the output
+ * directory, because a build must not copy its own output.
+ */
 function listContentAssets(
 	options: DoculaOptions,
 	sourcePath: string,
+	output: string,
 	basePath?: string,
 ): string[] {
 	const root = basePath ?? sourcePath;
@@ -304,7 +305,9 @@ function listContentAssets(
 		}
 
 		if (stat.isDirectory()) {
-			results.push(...listContentAssets(options, fullPath, root));
+			if (path.resolve(fullPath) !== path.resolve(output)) {
+				results.push(...listContentAssets(options, fullPath, output, root));
+			}
 		} else {
 			const ext = path.extname(file).toLowerCase();
 			if (options.allowedAssets.includes(ext)) {

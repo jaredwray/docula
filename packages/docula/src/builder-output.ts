@@ -14,11 +14,6 @@ export type DoculaOutputCopy = {
 	path: string;
 	source: string;
 	root?: "template";
-	/**
-	 * True when the file did not change after the last build. The writer then
-	 * keeps the file that is in the output directory.
-	 */
-	unchanged?: boolean;
 };
 
 /**
@@ -44,8 +39,20 @@ function hasSource(file: DoculaBuildFile): file is DoculaOutputCopy {
 }
 
 /**
- * Write the files to the output directory in the sequence of the list. The
- * result has each file that the function wrote.
+ * Tell if a file has the same bytes as the source of the build.
+ */
+function hasSameContent(filePath: string, sourcePath: string): boolean {
+	return (
+		fs.existsSync(filePath) &&
+		fs.readFileSync(filePath).equals(fs.readFileSync(sourcePath))
+	);
+}
+
+/**
+ * Write the files to the output directory. If two files have the same path,
+ * the function writes only the last one. It does not copy a source again when
+ * the output file has the same content. The result has each file that the
+ * function wrote.
  *
  * This function is the only code that writes to the output directory. It
  * refuses a path that leaves the output directory or that goes through a
@@ -56,15 +63,16 @@ export async function writeOutputFiles(
 	files: DoculaBuildFile[],
 ): Promise<Set<DoculaBuildFile>> {
 	const written = new Set<DoculaBuildFile>();
-	for (const file of files) {
+	const filesByPath = new Map(files.map((file) => [file.path, file]));
+	for (const file of filesByPath.values()) {
 		const filePath = `${target.output}/${file.path}`;
 		assertInsideOutput(target.output, filePath);
 		if (hasSource(file)) {
-			if (file.unchanged && fs.existsSync(filePath)) {
+			const sourcePath = resolveSourcePath(target, file);
+			if (hasSameContent(filePath, sourcePath)) {
 				continue;
 			}
 
-			const sourcePath = resolveSourcePath(target, file);
 			await fs.promises.mkdir(path.dirname(filePath), { recursive: true });
 			await fs.promises.copyFile(sourcePath, filePath);
 		} else {

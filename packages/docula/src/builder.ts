@@ -334,7 +334,6 @@ export class DoculaBuilder {
 			this._options,
 			target,
 			doculaData,
-			validManifest?.assets ?? {},
 			currentAssetHashes,
 		);
 

@@ -651,7 +651,6 @@ describe("security path confinement", () => {
 				],
 			} as never,
 			{},
-			{},
 		);
 
 		expect(listOutputPaths(assets)).not.toContain("docs/note.txt");
@@ -682,7 +681,6 @@ describe("security path confinement", () => {
 					},
 				],
 			} as never,
-			{},
 			{},
 		);
 
