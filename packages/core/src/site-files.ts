@@ -13,10 +13,10 @@ export type DoculaSiteFile = {
 export type DoculaSiteFiles = Map<string, DoculaSiteFile>;
 
 /**
- * Return the files that are direct children of a directory. Each item has
- * the path and the file. The items keep the sequence of the file map.
+ * Return the Markdown files that are direct children of a directory. Each item
+ * has the path and the file. The items keep the sequence of the file map.
  */
-export function listFilesInDirectory(
+export function listMarkdownFiles(
 	files: DoculaSiteFiles,
 	directory: string,
 ): Array<[string, DoculaSiteFile]> {
@@ -24,6 +24,7 @@ export function listFilesInDirectory(
 	return [...files].filter(
 		([filePath]) =>
 			filePath.startsWith(prefix) &&
+			/\.mdx?$/.test(filePath) &&
 			!filePath.slice(prefix.length).includes("/"),
 	);
 }

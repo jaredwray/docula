@@ -25,7 +25,7 @@ const writrOptions: WritrOptions = {
  * `swagger.json`, and it is in the folder that the spec URL names.
  */
 function toSpecOutputPath(specUrl: string): string {
-	const urlDir = specUrl.replace(/[?#].*$/, "").replace(/\/[^/]+$/, "");
+	const urlDir = specUrl.split(/[?#]/)[0].replace(/\/[^/]+$/, "");
 	return toOutputPath(urlDir, "swagger.json");
 }
 
@@ -85,7 +85,7 @@ function parseAndRenderSpec(
 
 /**
  * A rendered API page and the local spec files that the page loads at run
- * time. The build copies each spec file next to the URL that the page uses.
+ * time. Each spec file is next to the URL that the page uses.
  */
 type RenderedApi = {
 	content: string;
@@ -109,6 +109,7 @@ async function renderCombinedApi(
 		if (spec.file) {
 			specFiles.push({
 				path: toSpecOutputPath(spec.url),
+				content: spec.file.content,
 				source: spec.file.path,
 			});
 		}

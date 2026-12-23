@@ -1,13 +1,14 @@
 import path from "node:path";
 import process from "node:process";
-import { hasUnsafePathSegment } from "./builder-utils.js";
 import type {
 	DoculaCookieAuth,
 	DoculaHeaderLink,
 	DoculaOpenGraph,
 	DoculaSection,
 	DoculaSiteOptions,
-} from "./types.js";
+} from "@docula/core";
+import { defaultSiteOptions } from "@docula/core";
+import { hasUnsafePathSegment } from "./path-checks.js";
 
 function trimSlashes(value: string): string {
 	let start = 0;
@@ -73,19 +74,19 @@ export class DoculaOptions implements DoculaSiteOptions {
 	/**
 	 * Path to the github repository
 	 */
-	public githubPath = "";
+	public githubPath = defaultSiteOptions.githubPath;
 	/**
 	 * Site title
 	 */
-	public siteTitle = "docula";
+	public siteTitle = defaultSiteOptions.siteTitle;
 	/**
 	 * Site description
 	 */
-	public siteDescription = "Beautiful Website for Your Projects";
+	public siteDescription = defaultSiteOptions.siteDescription;
 	/**
 	 * Site URL
 	 */
-	public siteUrl = "https://docula.org";
+	public siteUrl = defaultSiteOptions.siteUrl;
 	/**
 	 * Port to run the server
 	 */
@@ -104,20 +105,20 @@ export class DoculaOptions implements DoculaSiteOptions {
 	 * When true, GitHub releases are converted to changelog entries and merged
 	 * with file-based changelog entries. Requires a changelog template to exist.
 	 */
-	public enableReleaseChangelog = true;
+	public enableReleaseChangelog = defaultSiteOptions.enableReleaseChangelog;
 	/**
 	 * Number of changelog entries to display per page on the changelog index.
 	 */
-	public changelogPerPage = 20;
+	public changelogPerPage = defaultSiteOptions.changelogPerPage;
 	/**
 	 * When true, generates llms.txt and llms-full.txt files for the built site.
 	 */
-	public enableLlmsTxt = true;
+	public enableLlmsTxt = defaultSiteOptions.enableLlmsTxt;
 	/**
 	 * When true, generates a search index (search-index.json) and renders the
 	 * search UI in templates that support it. Set to false to disable search.
 	 */
-	public enableSearch = true;
+	public enableSearch = defaultSiteOptions.enableSearch;
 	/**
 	 * Override the default theme toggle. By default the site follows the system
 	 * preference. Set to "light" or "dark" to use that theme when no user
@@ -149,20 +150,20 @@ export class DoculaOptions implements DoculaSiteOptions {
 	 * Base URL path prefix for all generated paths (e.g., "/docs").
 	 * When set, all asset and navigation URLs are prefixed with this path.
 	 */
-	public baseUrl = "";
+	public baseUrl = defaultSiteOptions.baseUrl;
 	/**
 	 * Output subdirectory and URL segment for documentation pages.
 	 * Set to empty string to place docs at the output root.
 	 */
-	public docsPath = "docs";
+	public docsPath = defaultSiteOptions.docsPath;
 	/**
 	 * Output subdirectory and URL segment for API reference pages.
 	 */
-	public apiPath = "api";
+	public apiPath = defaultSiteOptions.apiPath;
 	/**
 	 * Output subdirectory and URL segment for changelog pages.
 	 */
-	public changelogPath = "changelog";
+	public changelogPath = defaultSiteOptions.changelogPath;
 	/**
 	 * Base URL for "Edit this page" links on documentation pages.
 	 * When set, an edit link is shown at the bottom of each doc page.

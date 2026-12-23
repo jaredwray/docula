@@ -2,7 +2,7 @@ import { Writr, type WritrOptions } from "writr";
 import {
 	type DoculaSiteFile,
 	type DoculaSiteFiles,
-	listFilesInDirectory,
+	listMarkdownFiles,
 } from "./site-files.js";
 import type {
 	DoculaData,
@@ -116,7 +116,7 @@ function getDocumentInDirectory(
 	options: DoculaSiteOptions,
 ): DoculaDocument[] {
 	const documents: DoculaDocument[] = [];
-	for (const [filePath, file] of listFilesInDirectory(files, directory)) {
+	for (const [filePath, file] of listMarkdownFiles(files, directory)) {
 		documents.push(parseDocumentData(filePath, file, options));
 	}
 
@@ -135,7 +135,7 @@ export function getSections(
 	// A section is a folder in `docs` that has one document or more.
 	const sectionPaths = new Set<string>();
 	for (const filePath of files.keys()) {
-		const match = /^docs\/([^/]+)\/[^/]+$/.exec(filePath);
+		const match = /^docs\/([^/]+)\/[^/]+\.mdx?$/.exec(filePath);
 		if (match) {
 			sectionPaths.add(match[1]);
 		}

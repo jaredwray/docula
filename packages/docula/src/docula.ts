@@ -643,6 +643,7 @@ export default class Docula {
 	}
 }
 
+export type { DoculaCookieAuth, DoculaHeaderLink } from "@docula/core";
 export { Writr } from "writr";
 export type { DoculaChangelogEntry } from "./builder.js";
 export { DoculaConsole } from "./console.js";
@@ -652,4 +653,3 @@ export type {
 	DoculaOpenApiSpec,
 } from "./options.js";
 export { DoculaOptions } from "./options.js";
-export type { DoculaCookieAuth, DoculaHeaderLink } from "./types.js";

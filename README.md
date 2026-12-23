@@ -12,6 +12,7 @@
 [![Drydock review](https://img.shields.io/endpoint?url=https%3A%2F%2Fdrydock.org%2Fpublic%2Fbadge%2Fnpm%2Fdocula)](https://drydock.org/diff/docula)
 
 The pnpm workspace contains the [Docula package](https://github.com/jaredwray/docula/tree/main/packages/docula).
+The [core package](https://github.com/jaredwray/docula/tree/main/packages/core) has the in-memory rendering code.
 See the [contributor guide](https://github.com/jaredwray/docula/blob/main/CONTRIBUTING.md#add-a-package) to add a package.
 
 # Features

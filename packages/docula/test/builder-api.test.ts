@@ -2,43 +2,22 @@ import fs from "node:fs";
 import path from "node:path";
 import { CacheableNet } from "@cacheable/net";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DoculaBuilder, type DoculaData } from "../src/builder.js";
-import {
-	renderAllApiPages,
-	renderApiHomePage,
-	resolveOpenApiSpecUrl,
-} from "../src/builder-api.js";
-import { renderSiteMapPage } from "../src/builder-seo.js";
+import { DoculaBuilder } from "../src/builder.js";
 import { DoculaOptions } from "../src/options.js";
 import { safeFetch } from "../src/safe-fetch.js";
 import { loadOpenApiSpecFile } from "../src/site-loader.js";
-import { createTemplateRenderer } from "../src/template-engine.js";
-import { selectTemplates } from "../src/template-files.js";
-import { loadTemplateFiles } from "../src/template-loader.js";
 import githubMockContributors from "./fixtures/data-mocks/github-contributors.json";
 import githubMockReleases from "./fixtures/data-mocks/github-releases.json";
 import {
 	cleanupAfterEach,
 	cloneFixture,
-	getFileText,
 	makeTempDir,
 	setupGithubMock,
-	templateRenderer,
 } from "./test-helpers.js";
 
 vi.mock("@cacheable/net");
 // Keep the real function, and let a test replace one response
 vi.mock("../src/safe-fetch.js", { spy: true });
-
-const defaultPathFields = {
-	baseUrl: "",
-	docsPath: "docs",
-	apiPath: "api",
-	changelogPath: "changelog",
-	docsUrl: "/docs",
-	apiUrl: "/api",
-	changelogUrl: "/changelog",
-};
 
 describe("DoculaBuilder - API", () => {
 	afterEach(() => {
@@ -49,110 +28,6 @@ describe("DoculaBuilder - API", () => {
 	});
 
 	describe("Docula Builder - OpenAPI API Documentation", () => {
-		it("should build the API page when openApiUrl is configured", async () => {
-			const data: DoculaData = {
-				...defaultPathFields,
-				siteUrl: "http://foo.com",
-				siteTitle: "docula",
-				siteDescription: "Beautiful Website for Your Projects",
-				sitePath: cloneFixture("test/fixtures/single-page-site"),
-				templatePath: "templates/classic",
-				output: "",
-				openApiSpecs: [
-					{
-						name: "API Reference",
-						url: "https://petstore.swagger.io/v2/swagger.json",
-					},
-				],
-				templates: {
-					home: "home.hbs",
-
-					api: "api.hbs",
-				},
-			};
-
-			const apiPage = getFileText(
-				await renderAllApiPages(templateRenderer(data.templatePath), data),
-				"api/index.html",
-			);
-			expect(apiPage).toContain("API Reference");
-			expect(apiPage).toContain("docula");
-		});
-
-		it("should include /api in sitemap when openApiUrl and api template are configured", () => {
-			const data: DoculaData = {
-				...defaultPathFields,
-				siteUrl: "http://foo.com",
-				siteTitle: "docula",
-				siteDescription: "Beautiful Website for Your Projects",
-				sitePath: "test/fixtures/single-page-site",
-				templatePath: "templates/classic",
-				output: "",
-				openApiSpecs: [
-					{
-						name: "API Reference",
-						url: "https://petstore.swagger.io/v2/swagger.json",
-					},
-				],
-				templates: {
-					home: "home.hbs",
-
-					api: "api.hbs",
-				},
-			};
-
-			const sitemap = getFileText(
-				renderSiteMapPage(data, new DoculaOptions()),
-				"sitemap.xml",
-			);
-			expect(sitemap).toContain("<loc>http://foo.com/api</loc>");
-		});
-
-		it("should not include /api in sitemap when openApiUrl is configured but api template is missing", () => {
-			const data: DoculaData = {
-				...defaultPathFields,
-				siteUrl: "http://foo.com",
-				siteTitle: "docula",
-				siteDescription: "Beautiful Website for Your Projects",
-				sitePath: "test/fixtures/single-page-site",
-				templatePath: "templates/classic",
-				output: "",
-				openApiSpecs: [
-					{
-						name: "API Reference",
-						url: "https://petstore.swagger.io/v2/swagger.json",
-					},
-				],
-				templates: {
-					home: "home.hbs",
-				},
-			};
-
-			const sitemap = getFileText(
-				renderSiteMapPage(data, new DoculaOptions()),
-				"sitemap.xml",
-			);
-			expect(sitemap).not.toContain("<loc>http://foo.com/api</loc>");
-		});
-
-		it("should get api template when template directory has api.hbs", () => {
-			const templateData = selectTemplates(
-				loadTemplateFiles("templates/classic"),
-				false,
-				false,
-			);
-			expect(templateData.api).toBe("api.hbs");
-		});
-
-		it("should not get api template when template directory lacks api.hbs", () => {
-			const templateData = selectTemplates(
-				loadTemplateFiles("test/fixtures/template-example/"),
-				false,
-				false,
-			);
-			expect(templateData.api).toBeUndefined();
-		});
-
 		it("should build with openApiUrl configured", async () => {
 			const options = new DoculaOptions();
 			options.sitePath = cloneFixture("../../site");
@@ -303,32 +178,6 @@ describe("DoculaBuilder - API", () => {
 				await fs.promises.rm(options.output, { recursive: true, force: true });
 			}
 		});
-
-		it.each([
-			{ missing: "spec", values: { templates: { api: "api.hbs" } } },
-			{
-				missing: "API template",
-				values: { openApiSpecs: [{ name: "API", url: "/api/swagger.json" }] },
-			},
-		])(
-			"should throw error when the site has no $missing",
-			async ({ values }) => {
-				const data: DoculaData = {
-					...defaultPathFields,
-					siteUrl: "http://foo.com",
-					siteTitle: "docula",
-					siteDescription: "Beautiful Website for Your Projects",
-					sitePath: "test/fixtures/empty-site",
-					templatePath: "test/fixtures/template-example",
-					output: "",
-					...values,
-				};
-
-				await expect(
-					renderApiHomePage(templateRenderer(data.templatePath), data),
-				).rejects.toThrow("No API template or openApiUrl found");
-			},
-		);
 	});
 
 	describe("Docula Builder - Multiple OpenAPI Specs", () => {
@@ -465,9 +314,7 @@ describe("DoculaBuilder - API", () => {
 		});
 
 		it("should not set openApiUrl when array is empty", () => {
-			const options = new DoculaOptions({
-				openApiUrl: [],
-			});
+			const options = new DoculaOptions({ openApiUrl: [] });
 			expect(options.openApiUrl).toBeUndefined();
 		});
 
@@ -549,32 +396,6 @@ describe("DoculaBuilder - API", () => {
 				fs.rmSync(tempSitePath, { recursive: true, force: true });
 				await fs.promises.rm(options.output, { recursive: true, force: true });
 			}
-		});
-
-		it("renders no API page without a spec or an API template", async () => {
-			const renderTemplate = createTemplateRenderer(new Map());
-			const data = {
-				...defaultPathFields,
-				siteUrl: "http://foo.com",
-				siteTitle: "test",
-				siteDescription: "test",
-				sitePath: "test/fixtures/multi-api-site",
-				templatePath: "templates/modern",
-				output: makeTempDir("build-api-noop"),
-				templates: { home: "home.hbs", api: "api.hbs" },
-			} as DoculaData;
-
-			// No openApiSpecs set
-			expect(await renderAllApiPages(renderTemplate, data)).toEqual([]);
-
-			// Empty array
-			data.openApiSpecs = [];
-			expect(await renderAllApiPages(renderTemplate, data)).toEqual([]);
-
-			// No template
-			data.openApiSpecs = [{ name: "Test", url: "swagger.json" }];
-			data.templates = { home: "home.hbs" };
-			expect(await renderAllApiPages(renderTemplate, data)).toEqual([]);
 		});
 
 		it("should generate multi-spec llms.txt content", async () => {
@@ -680,50 +501,6 @@ describe("DoculaBuilder - API", () => {
 		});
 	});
 
-	describe("Docula Builder - spec resolution helpers", () => {
-		it("resolveOpenApiSpecUrl returns undefined when no spec url", () => {
-			const data = {
-				...defaultPathFields,
-				siteUrl: "http://foo.com",
-			} as DoculaData;
-			expect(resolveOpenApiSpecUrl(data)).toBeUndefined();
-
-			data.openApiSpecs = [];
-			expect(resolveOpenApiSpecUrl(data)).toBeUndefined();
-		});
-
-		it("resolveOpenApiSpecUrl returns remote url unchanged", () => {
-			const data = {
-				...defaultPathFields,
-				siteUrl: "http://foo.com",
-				openApiSpecs: [{ name: "Remote", url: "https://example.com/api.json" }],
-			} as DoculaData;
-			expect(resolveOpenApiSpecUrl(data)).toBe("https://example.com/api.json");
-		});
-
-		it("resolveOpenApiSpecUrl normalizes a relative local url", () => {
-			const data = {
-				...defaultPathFields,
-				siteUrl: "http://foo.com",
-				openApiSpecs: [{ name: "Local", url: "api/swagger.json" }],
-			} as DoculaData;
-			expect(resolveOpenApiSpecUrl(data)).toBe(
-				"http://foo.com/api/swagger.json",
-			);
-		});
-
-		it("resolveOpenApiSpecUrl keeps an absolute local url as-is", () => {
-			const data = {
-				...defaultPathFields,
-				siteUrl: "http://foo.com",
-				openApiSpecs: [{ name: "Local", url: "/api/swagger.json" }],
-			} as DoculaData;
-			expect(resolveOpenApiSpecUrl(data)).toBe(
-				"http://foo.com/api/swagger.json",
-			);
-		});
-	});
-
 	describe("Docula Builder - loadOpenApiSpecFile", () => {
 		it("reads the local spec file that a spec url names", () => {
 			const dir = makeTempDir("local-spec");
@@ -732,7 +509,7 @@ describe("DoculaBuilder - API", () => {
 			fs.writeFileSync(specPath, '  {"openapi":"3.0.0"}  ');
 			expect(loadOpenApiSpecFile(dir, "/api/swagger.json?v=2")).toEqual({
 				path: "api/swagger.json",
-				content: '{"openapi":"3.0.0"}',
+				content: '  {"openapi":"3.0.0"}  ',
 			});
 		});
 

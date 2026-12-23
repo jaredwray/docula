@@ -1,14 +1,17 @@
 import fs from "node:fs";
 import path from "node:path";
-import { isRemoteUrl } from "./builder-utils.js";
+import type {
+	DoculaOpenApiSpecFile,
+	DoculaSiteFile,
+	DoculaSiteFiles,
+} from "@docula/core";
+import { isRemoteUrl } from "@docula/core";
 import {
 	isConfinedDirectory,
 	isConfinedRegularFile,
 	isPathWithinBasePath,
 	toPosixPath,
 } from "./path-checks.js";
-import type { DoculaSiteFile, DoculaSiteFiles } from "./site-files.js";
-import type { DoculaOpenApiSpecFile } from "./types.js";
 
 /**
  * The text files that the build reads from the root of the site folder.
@@ -112,7 +115,7 @@ export function loadOpenApiSpecFile(
 
 	return {
 		path: toPosixPath(path.relative(resolvedSitePath, filePath)),
-		content: fs.readFileSync(filePath, "utf8").trim(),
+		content: fs.readFileSync(filePath, "utf8"),
 	};
 }
 

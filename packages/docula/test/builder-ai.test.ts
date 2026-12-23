@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import type { DoculaChangelogEntry, DoculaDocument } from "@docula/core";
 import type { LanguageModel } from "ai";
 import { Hashery } from "hashery";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -19,7 +20,6 @@ import {
 	truncate,
 } from "../src/builder-ai.js";
 import { DoculaConsole } from "../src/console.js";
-import type { DoculaChangelogEntry, DoculaDocument } from "../src/types.js";
 import { makeTempDir, removeTempDir } from "./test-helpers.js";
 
 vi.mock("@cacheable/net");

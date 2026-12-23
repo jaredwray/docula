@@ -29,18 +29,6 @@ export function normalizePathForUrl(urlPath: string): string {
 }
 
 /**
- * Return true when value contains a `..` path segment.
- * Empty values are safe. Callers use this for output subdirectory names.
- */
-export function hasUnsafePathSegment(value: string): boolean {
-	if (value === "") {
-		return false;
-	}
-
-	return value.split(/[\\/]/).some((segment) => segment === "..");
-}
-
-/**
  * Join path segments into a path that is relative to the output directory.
  * The function removes empty segments, so a leading "/" has no effect.
  */

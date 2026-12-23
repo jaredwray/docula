@@ -158,7 +158,7 @@ export async function generateLlmsFullContent(
 			if (spec.file) {
 				lines.push("");
 				/* v8 ignore next -- @preserve */
-				lines.push(spec.file.content || "_No content_");
+				lines.push(spec.file.content.trim() || "_No content_");
 			}
 		}
 	} else if (data.hasApi) {
@@ -173,7 +173,7 @@ export async function generateLlmsFullContent(
 		if (specFile) {
 			lines.push("");
 			/* v8 ignore next -- @preserve */
-			lines.push(specFile.content || "_No content_");
+			lines.push(specFile.content.trim() || "_No content_");
 		}
 	} else {
 		lines.push("- Not available.");

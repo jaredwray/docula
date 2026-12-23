@@ -76,17 +76,18 @@ export function decodeEntities(text: string): string {
 
 /**
  * Convert an HTML fragment into collapsed, decoded plain text. Script and
- * style blocks are dropped entirely before tags are stripped.
+ * style blocks are dropped entirely before tags are stripped. As in a browser,
+ * a comment or a block without an end continues to the end of the HTML.
  */
 export function stripHtml(html: string): string {
 	if (!html) {
 		return "";
 	}
 
-	const withoutComments = html.replace(/<!--[\s\S]*?-->/g, " ");
+	const withoutComments = html.replace(/<!--[\s\S]*?(?:-->|$)/g, " ");
 	const withoutBlocks = withoutComments
-		.replace(/<script\b[\s\S]*?<\/script[^>]*>/gi, " ")
-		.replace(/<style\b[\s\S]*?<\/style[^>]*>/gi, " ");
+		.replace(/<script\b[\s\S]*?(?:<\/script[^>]*>|$)/gi, " ")
+		.replace(/<style\b[\s\S]*?(?:<\/style[^>]*>|$)/gi, " ");
 	const withoutTags = withoutBlocks.replace(/<[^>]+>/g, " ");
 	return decodeEntities(withoutTags).replace(/\s+/g, " ").trim();
 }

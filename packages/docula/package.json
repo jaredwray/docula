@@ -78,6 +78,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.11",
+    "@docula/core": "workspace:*",
     "@playwright/test": "^1.66.0",
     "@types/node": "^24.19.5",
     "@types/update-notifier": "^6.0.9",

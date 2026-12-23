@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { CacheableNet } from "@cacheable/net";
-import type { GithubData } from "./types.js";
+import type { GithubData } from "@docula/core";
 
 export type GithubOptions = {
 	api?: string | undefined;

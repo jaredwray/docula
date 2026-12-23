@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import type { DoculaData } from "../src/builder.js";
 import { getDocuments } from "../src/builder-documents.js";
 import {
 	decodeEntities,
@@ -10,11 +9,13 @@ import {
 	stripHtml,
 	stripIndexHtml,
 } from "../src/builder-search.js";
-import { DoculaConsole } from "../src/console.js";
-import { DoculaOptions } from "../src/options.js";
-import { loadSiteFiles } from "../src/site-loader.js";
-import type { DoculaChangelogEntry, DoculaDocument } from "../src/types.js";
-import { getFileText } from "./test-helpers.js";
+import { defaultSiteOptions } from "../src/site-options.js";
+import type {
+	DoculaChangelogEntry,
+	DoculaData,
+	DoculaDocument,
+} from "../src/types.js";
+import { getFileText, loadSiteFiles, silentLogger } from "./test-helpers.js";
 
 const defaultPathFields = {
 	baseUrl: "",
@@ -31,9 +32,6 @@ const baseData: DoculaData = {
 	siteUrl: "http://foo.com",
 	siteTitle: "docula",
 	siteDescription: "Beautiful Website for Your Projects",
-	sitePath: "test/fixtures/single-page-site",
-	templatePath: "test/fixtures/template-example",
-	output: "test/temp/search-test",
 };
 
 function makeDocument(overrides: Partial<DoculaDocument>): DoculaDocument {
@@ -118,6 +116,13 @@ describe("builder-search", () => {
 				),
 			).toBe("Hi");
 		});
+
+		it.each(["<!-- hidden", "<script>hidden", "<style>hidden"])(
+			"drops the text after %s when the block has no end",
+			(html) => {
+				expect(stripHtml(`<p>Visible</p>${html} <p>text</p>`)).toBe("Visible");
+			},
+		);
 
 		it("strips HTML comments, including comments containing '>'", () => {
 			expect(stripHtml("<p>Visible</p><!-- if x > y then hide -->")).toBe(
@@ -320,11 +325,8 @@ describe("builder-search", () => {
 	});
 
 	describe("renderSearchIndex", () => {
-		const console = new DoculaConsole();
-		console.quiet = true;
-
 		it("renders no file when search is disabled", () => {
-			const files = renderSearchIndex(console, {
+			const files = renderSearchIndex(silentLogger, {
 				...baseData,
 				enableSearch: false,
 				documents: [makeDocument({ generatedHtml: "<p>x</p>" })],
@@ -333,7 +335,7 @@ describe("builder-search", () => {
 		});
 
 		it("renders the search index json when enabled", () => {
-			const files = renderSearchIndex(console, {
+			const files = renderSearchIndex(silentLogger, {
 				...baseData,
 				enableSearch: true,
 				documents: [
@@ -361,17 +363,15 @@ describe("builder-search", () => {
 
 	describe("search index of a site", () => {
 		it("builds a search index from real parsed documents", () => {
-			const console = new DoculaConsole();
-			console.quiet = true;
 			const data: DoculaData = { ...baseData, enableSearch: true };
 			data.documents = getDocuments(
-				loadSiteFiles("test/fixtures/multi-page-site"),
+				loadSiteFiles("../docula/test/fixtures/multi-page-site"),
 				data,
-				new DoculaOptions(),
+				defaultSiteOptions,
 			);
 
 			const index = getFileText(
-				renderSearchIndex(console, data),
+				renderSearchIndex(silentLogger, data),
 				SEARCH_INDEX_FILENAME,
 			);
 

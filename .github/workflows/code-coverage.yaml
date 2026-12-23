@@ -37,17 +37,17 @@ jobs:
       run: corepack prepare
 
     - name: Install Dependencies
-      run: sfw pnpm --filter docula install --frozen-lockfile
+      run: sfw pnpm --filter docula... install --frozen-lockfile
 
     - name: Build
       run: pnpm --filter docula build
 
     - name: Testing
-      run: pnpm --filter docula test:ci
+      run: pnpm --filter docula... test:ci
 
     - name: Code Coverage
       uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
       with:
         token: ${{ secrets.CODECOV_KEY }}
-        files: ./packages/docula/coverage/lcov.info
+        files: ./packages/docula/coverage/lcov.info,./packages/core/coverage/lcov.info
 

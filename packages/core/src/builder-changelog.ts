@@ -1,4 +1,3 @@
-import path from "node:path";
 import { Writr, type WritrOptions } from "writr";
 import { resolveJsonLd, resolveOpenGraphData } from "./builder-seo.js";
 import {
@@ -9,7 +8,7 @@ import {
 import {
 	type DoculaSiteFile,
 	type DoculaSiteFiles,
-	listFilesInDirectory,
+	listMarkdownFiles,
 } from "./site-files.js";
 import type { DoculaRenderTemplate } from "./template-engine.js";
 import type {
@@ -32,7 +31,7 @@ export function getChangelogEntries(
 	options: DoculaSiteOptions,
 ): DoculaChangelogEntry[] {
 	const entries: DoculaChangelogEntry[] = [];
-	for (const [filePath, file] of listFilesInDirectory(files, "changelog")) {
+	for (const [filePath, file] of listMarkdownFiles(files, "changelog")) {
 		const entry = parseChangelogEntry(filePath, file, options);
 		if (entry.draft) {
 			continue;
@@ -73,7 +72,7 @@ function parseChangelogEntry(
 	const matterData = writr.frontMatter;
 	const markdownContent = writr.body;
 
-	const fileName = path.basename(filePath, path.extname(filePath));
+	const fileName = filePath.replace(/^.*\//, "").replace(/\.[^.]*$/, "");
 	const slug = fileName;
 
 	const isMdx = filePath.endsWith(".mdx");

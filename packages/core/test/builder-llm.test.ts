@@ -1,0 +1,348 @@
+import { describe, expect, it } from "vitest";
+import { getDocuments } from "../src/builder-documents.js";
+import { renderLlmsFiles } from "../src/builder-llm.js";
+import { renderSiteMapPage } from "../src/builder-seo.js";
+import { defaultSiteOptions } from "../src/site-options.js";
+import type { DoculaData, DoculaSiteOptions } from "../src/types.js";
+import { getFileText, loadSiteFiles, silentLogger } from "./test-helpers.js";
+
+const defaultPathFields = {
+	baseUrl: "",
+	docsPath: "docs",
+	apiPath: "api",
+	changelogPath: "changelog",
+	docsUrl: "/docs",
+	apiUrl: "/api",
+	changelogUrl: "/changelog",
+};
+
+describe("DoculaBuilder - LLM", () => {
+	describe("Docula Builder - LLM Files", () => {
+		it("should generate llms.txt and llms-full.txt for docs-only sites", async () => {
+			const data: DoculaData = {
+				...defaultPathFields,
+				siteUrl: "http://foo.com",
+				siteTitle: "docula",
+				siteDescription: "Beautiful Website for Your Projects",
+			};
+
+			data.documents = getDocuments(
+				loadSiteFiles("../docula/test/fixtures/multi-page-site"),
+				data,
+				defaultSiteOptions,
+			);
+
+			const files = await renderLlmsFiles(
+				defaultSiteOptions,
+				silentLogger,
+				data,
+			);
+
+			const llms = getFileText(files, "llms.txt");
+			const llmsFull = getFileText(files, "llms-full.txt");
+
+			expect(llms).toContain(
+				"[Full LLM Content](http://foo.com/llms-full.txt)",
+			);
+			expect(llms).toContain("## Documentation");
+			expect(llms).toContain("(http://foo.com/docs/");
+			expect(llmsFull).toContain("## Documentation");
+			expect(llmsFull).toContain("## API Reference");
+			expect(llmsFull).toContain("## Changelog");
+			expect(llmsFull).toContain("## Beautiful Website for Your Projects");
+			expect(llmsFull).toContain(
+				"### docula\nURL: http://foo.com/docs/front-matter/\nDescription: Beautiful Website for Your Projects\n\n## Beautiful Website for Your Projects",
+			);
+		});
+
+		it("should include API link and local OpenAPI spec text in llms-full.txt", async () => {
+			const data: DoculaData = {
+				...defaultPathFields,
+				siteUrl: "http://foo.com",
+				siteTitle: "docula",
+				siteDescription: "Beautiful Website for Your Projects",
+				openApiSpecs: [
+					{
+						name: "API Reference",
+						url: "/api/swagger.json",
+						file: {
+							path: "api/swagger.json",
+							content: '\n{ "openapi": "3.0.3" }\n\n',
+						},
+					},
+				],
+				hasApi: true,
+			};
+
+			const llmsFull = getFileText(
+				await renderLlmsFiles(defaultSiteOptions, silentLogger, data),
+				"llms-full.txt",
+			);
+
+			expect(llmsFull).toContain("## API Reference");
+			expect(llmsFull).toContain("URL: http://foo.com/api");
+			// The text of the spec has no empty lines at its start and end
+			expect(llmsFull).toContain(
+				'OpenAPI Spec URL: http://foo.com/api/swagger.json\n\n{ "openapi": "3.0.3" }\n\n## Changelog',
+			);
+		});
+
+		it("should fall back to OpenAPI URL and preserve non-index doc URLs", async () => {
+			const data: DoculaData = {
+				...defaultPathFields,
+				siteUrl: "http://foo.com/",
+				siteTitle: "docula",
+				siteDescription: "Beautiful Website for Your Projects",
+				openApiSpecs: [{ name: "API Reference", url: "openapi.json?raw=1" }],
+				hasApi: true,
+				documents: [
+					{
+						title: "Guide",
+						navTitle: "Guide",
+						description: "Guide page",
+						keywords: [],
+						content: "# Guide",
+						markdown: "# Guide",
+						generatedHtml: "<h1>Guide</h1>",
+						documentPath:
+							"../docula/test/fixtures/single-page-site/docs/guide.md",
+						urlPath: "/guide.html",
+						isRoot: true,
+						lastModified: "2025-01-01",
+					},
+				],
+			};
+
+			const files = await renderLlmsFiles(
+				defaultSiteOptions,
+				silentLogger,
+				data,
+			);
+
+			const llms = getFileText(files, "llms.txt");
+			const llmsFull = getFileText(files, "llms-full.txt");
+
+			expect(llms).toContain("[Guide](http://foo.com/guide.html)");
+			expect(llmsFull).toContain(
+				"OpenAPI Spec URL: http://foo.com/openapi.json?raw=1",
+			);
+		});
+
+		it("should handle API section without openApiUrl", async () => {
+			const data: DoculaData = {
+				...defaultPathFields,
+				siteUrl: "http://foo.com",
+				siteTitle: "docula",
+				siteDescription: "Beautiful Website for Your Projects",
+				hasApi: true,
+			};
+
+			const llmsFull = getFileText(
+				await renderLlmsFiles(defaultSiteOptions, silentLogger, data),
+				"llms-full.txt",
+			);
+			expect(llmsFull).toContain("## API Reference");
+			expect(llmsFull).toContain("URL: http://foo.com/api");
+			expect(llmsFull).not.toContain("OpenAPI Spec URL:");
+		});
+
+		it("should handle openApiUrl with query-only path", async () => {
+			const data: DoculaData = {
+				...defaultPathFields,
+				siteUrl: "http://foo.com",
+				siteTitle: "docula",
+				siteDescription: "Beautiful Website for Your Projects",
+				openApiSpecs: [{ name: "API Reference", url: "?raw=1" }],
+				hasApi: true,
+			};
+
+			const llmsFull = getFileText(
+				await renderLlmsFiles(defaultSiteOptions, silentLogger, data),
+				"llms-full.txt",
+			);
+			expect(llmsFull).toContain("OpenAPI Spec URL: http://foo.com/?raw=1");
+		});
+
+		it("should include changelog landing and only latest 20 entries in llms.txt", async () => {
+			const changelogEntries = Array.from({ length: 25 }, (_, index) => ({
+				title: `Entry ${index + 1}`,
+				date: `2025-01-${String(index + 1).padStart(2, "0")}`,
+				formattedDate: `January ${index + 1}, 2025`,
+				slug: `entry-${index + 1}`,
+				content: `Content ${index + 1}`,
+				generatedHtml: `<p>Content ${index + 1}</p>`,
+				preview: `<p>Content ${index + 1}</p>`,
+				urlPath: `/changelog/entry-${index + 1}/index.html`,
+				lastModified: "2025-01-01",
+			}));
+			const data: DoculaData = {
+				...defaultPathFields,
+				siteUrl: "http://foo.com",
+				siteTitle: "docula",
+				siteDescription: "Beautiful Website for Your Projects",
+				hasChangelog: true,
+				changelogEntries,
+			};
+
+			const llms = getFileText(
+				await renderLlmsFiles(defaultSiteOptions, silentLogger, data),
+				"llms.txt",
+			);
+			const changelogLines = llms.split("\n").filter((line) => {
+				const urlMatch = line.match(/\((https?:\/\/[^)\s]+)\)/);
+				if (!urlMatch) {
+					return false;
+				}
+
+				const parsedUrl = new URL(urlMatch[1]);
+				return (
+					parsedUrl.host === "foo.com" &&
+					parsedUrl.pathname.startsWith("/changelog/entry-")
+				);
+			});
+
+			expect(llms).toContain("- [Changelog](http://foo.com/changelog)");
+			expect(changelogLines).toHaveLength(20);
+			expect(llms).toContain("Entry 1");
+			expect(llms).toContain("Entry 20");
+			expect(llms).not.toContain("Entry 21");
+			expect(llms).not.toContain("Entry 25");
+		});
+
+		it("should include all changelog entries in llms-full.txt", async () => {
+			const changelogEntries = Array.from({ length: 25 }, (_, index) => ({
+				title: `Entry ${index + 1}`,
+				date: `2025-01-${String(index + 1).padStart(2, "0")}`,
+				formattedDate: `January ${index + 1}, 2025`,
+				slug: `entry-${index + 1}`,
+				content: `Content ${index + 1}`,
+				generatedHtml: `<p>Content ${index + 1}</p>`,
+				preview: `<p>Content ${index + 1}</p>`,
+				urlPath: `/changelog/entry-${index + 1}/index.html`,
+				lastModified: "2025-01-01",
+				tag: index === 23 ? "v1.24.0" : undefined,
+			}));
+			changelogEntries[24].content = "\n";
+			const data: DoculaData = {
+				...defaultPathFields,
+				siteUrl: "http://foo.com",
+				siteTitle: "docula",
+				siteDescription: "Beautiful Website for Your Projects",
+				hasChangelog: true,
+				changelogEntries,
+			};
+
+			const llmsFull = getFileText(
+				await renderLlmsFiles(defaultSiteOptions, silentLogger, data),
+				"llms-full.txt",
+			);
+			const entryHeadings = llmsFull
+				.split("\n")
+				.filter((line) => line.startsWith("### Entry "));
+
+			expect(entryHeadings).toHaveLength(25);
+			expect(llmsFull).toContain(
+				"Date: January 24, 2025\nTag: v1.24.0\n\nContent 24\n",
+			);
+			expect(llmsFull).toContain("Date: January 25, 2025\n\n_No content_");
+		});
+
+		it("should skip llms generation when enableLlmsTxt is false", async () => {
+			const options: DoculaSiteOptions = { ...defaultSiteOptions };
+			options.enableLlmsTxt = false;
+			const data: DoculaData = {
+				...defaultPathFields,
+				siteUrl: "http://foo.com",
+				siteTitle: "docula",
+				siteDescription: "Beautiful Website for Your Projects",
+			};
+
+			expect(await renderLlmsFiles(options, silentLogger, data)).toEqual([]);
+		});
+
+		it("should not include llms files in sitemap.xml", () => {
+			const data: DoculaData = {
+				...defaultPathFields,
+				siteUrl: "http://foo.com",
+				siteTitle: "docula",
+				siteDescription: "Beautiful Website for Your Projects",
+				openApiSpecs: [{ name: "API Reference", url: "/api/swagger.json" }],
+				hasApi: true,
+				hasChangelog: true,
+				changelogEntries: [
+					{
+						title: "Test Entry",
+						date: "2025-01-15",
+						formattedDate: "January 15, 2025",
+						slug: "test-entry",
+						content: "",
+						generatedHtml: "",
+						preview: "",
+						urlPath: "/changelog/test-entry/index.html",
+						lastModified: "2025-01-01",
+					},
+				],
+				documents: [
+					{
+						title: "Doc",
+						navTitle: "Doc",
+						description: "",
+						keywords: [],
+						content: "# Doc",
+						markdown: "# Doc",
+						generatedHtml: "<h1>Doc</h1>",
+						documentPath: "../docula/test/fixtures/changelog-site/docs/doc.md",
+						urlPath: "/docs/doc/index.html",
+						isRoot: true,
+						lastModified: "2025-01-01",
+					},
+				],
+				templates: {
+					home: "home.hbs",
+					api: "api.hbs",
+					changelog: "changelog.hbs",
+				},
+			};
+
+			const sitemap = getFileText(
+				renderSiteMapPage(data, defaultSiteOptions),
+				"sitemap.xml",
+			);
+			expect(sitemap).not.toContain("llms.txt");
+			expect(sitemap).not.toContain("llms-full.txt");
+		});
+
+		it("should include remote spec URL in llms-full.txt for multi-spec with remote URL", async () => {
+			const data: DoculaData = {
+				...defaultPathFields,
+				siteUrl: "http://foo.com",
+				siteTitle: "docula",
+				siteDescription: "Beautiful Website for Your Projects",
+				openApiSpecs: [
+					{
+						name: "Local API",
+						url: "/api/petstore/swagger.json",
+						file: {
+							path: "api/petstore/swagger.json",
+							content: '{ "openapi": "3.0.3" }\n',
+						},
+					},
+					{ name: "Remote API", url: "https://mockhttp.org/docs/json" },
+				],
+				hasApi: true,
+			};
+
+			const llmsFull = getFileText(
+				await renderLlmsFiles(defaultSiteOptions, silentLogger, data),
+				"llms-full.txt",
+			);
+			expect(llmsFull).toContain(
+				'### Local API\n\nOpenAPI Spec URL: http://foo.com/api/petstore/swagger.json\n\n{ "openapi": "3.0.3" }\n',
+			);
+			expect(llmsFull).toContain("### Remote API");
+			expect(llmsFull).toContain(
+				"OpenAPI Spec URL: https://mockhttp.org/docs/json",
+			);
+		});
+	});
+});
