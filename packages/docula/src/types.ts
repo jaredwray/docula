@@ -37,8 +37,6 @@ export type DoculaSiteOptions = {
 	siteUrl: string;
 	siteTitle: string;
 	siteDescription: string;
-	sitePath: string;
-	output: string;
 	githubPath: string;
 	sections?: DoculaSection[];
 	themeMode?: "light" | "dark";
@@ -70,31 +68,19 @@ export type DoculaLogger = {
 };
 
 /**
- * A file that a build copies as it is.
- *
- * `path` is relative to the output directory. `source` is relative to the
- * site folder, or to the template folder when `root` is "template". Each path
- * uses "/" as the separator.
+ * A text file of the rendered site. Each path uses "/" as the separator.
  */
-export type DoculaOutputCopy = {
+export type DoculaOutputFile = {
+	/** The path of the file, relative to the output directory. */
 	path: string;
-	source: string;
-	root?: "template";
+	content: string;
 	/**
-	 * True when the file did not change after the last build. The writer then
-	 * keeps the file that is in the output directory.
+	 * The path of the site file that has this text, relative to the site folder.
+	 * The render code sets it when it did not change the text. A program that
+	 * has the site folder can copy this file to keep each byte.
 	 */
-	unchanged?: boolean;
+	source?: string;
 };
-
-/**
- * A file that a build puts in the output directory.
- *
- * `path` is relative to the output directory and uses "/" as the separator.
- * A file has `content` when the build rendered its text.
- */
-export type DoculaOutputFile =
-	{ path: string; content: string } | DoculaOutputCopy;
 
 /**
  * A local OpenAPI spec file of the site.
@@ -102,7 +88,7 @@ export type DoculaOutputFile =
 export type DoculaOpenApiSpecFile = {
 	/** The path of the file. The path is relative to the site folder. */
 	path: string;
-	/** The text of the file, without the white space at its start and end. */
+	/** The text of the file. */
 	content: string;
 };
 
@@ -141,11 +127,9 @@ export type DoculaData = {
 	siteUrl: string;
 	siteTitle: string;
 	siteDescription: string;
-	sitePath: string;
-	templatePath: string;
-	output: string;
 	githubPath?: string;
 	github?: GithubData;
+	/** The page templates that the site uses. `renderSite` sets this field. */
 	templates?: DoculaTemplates;
 	hasDocuments?: boolean;
 	hasChangelog?: boolean;
@@ -160,8 +144,8 @@ export type DoculaData = {
 	openApiSpecs?: DoculaOpenApiSpecEntry[];
 	changelogEntries?: DoculaChangelogEntry[];
 	hasReadme?: boolean;
-	/** True when the site folder has a `robots.txt` file. */
-	hasRobotsTxt?: boolean;
+	/** The text of `robots.txt` in the site folder. It replaces the generated file. */
+	robotsTxtOverride?: string;
 	/** The Markdown text of the project README that `autoReadme` found. */
 	readmeContent?: string;
 	/** The Markdown text of `README.md` in the site folder. */
@@ -232,13 +216,4 @@ export type DoculaDocument = {
 	ogTitle?: string;
 	ogDescription?: string;
 	ogImage?: string;
-};
-
-export type BuildManifest = {
-	version: 1;
-	configHash: string;
-	templateHash: string;
-	docs: Record<string, string>;
-	changelog: Record<string, string>;
-	assets: Record<string, string>;
 };

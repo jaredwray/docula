@@ -14,8 +14,10 @@ import {
 import { renderSiteMapPage } from "../src/builder-seo.js";
 import { DoculaOptions } from "../src/options.js";
 import { loadSiteFiles } from "../src/site-loader.js";
+import { defaultSiteOptions } from "../src/site-options.js";
 import { selectTemplates } from "../src/template-files.js";
 import { loadTemplateFiles } from "../src/template-loader.js";
+import type { DoculaSiteOptions } from "../src/types.js";
 import githubMockContributors from "./fixtures/data-mocks/github-contributors.json";
 import githubMockReleases from "./fixtures/data-mocks/github-releases.json";
 import {
@@ -51,7 +53,7 @@ const defaultPathFields = {
  * Give the changelog entry of one GitHub release.
  */
 function getReleaseEntry(release: Record<string, unknown>) {
-	const [entry] = getReleasesAsChangelogEntries([release], new DoculaOptions());
+	const [entry] = getReleasesAsChangelogEntries([release], defaultSiteOptions);
 	return entry;
 }
 
@@ -63,16 +65,6 @@ function getPreview(markdown: string): string {
 }
 
 describe("DoculaBuilder - Changelog", () => {
-	const _doculaData: DoculaData = {
-		...defaultPathFields,
-		siteUrl: "http://foo.com",
-		siteTitle: "docula",
-		siteDescription: "Beautiful Website for Your Projects",
-		sitePath: "test/fixtures/single-page-site",
-		templatePath: "test/fixtures/template-example",
-		output: makeTempDir("sitemap-test"),
-	};
-
 	afterEach(() => {
 		cleanupAfterEachBuildOnly();
 	});
@@ -99,7 +91,7 @@ describe("DoculaBuilder - Changelog", () => {
 		it("should return empty array when changelog directory does not exist", () => {
 			const entries = getChangelogEntries(
 				loadSiteFiles("test/fixtures/single-page-site"),
-				new DoculaOptions(),
+				defaultSiteOptions,
 			);
 			expect(entries).toStrictEqual([]);
 		});
@@ -107,7 +99,7 @@ describe("DoculaBuilder - Changelog", () => {
 		it("should get changelog entries from changelog directory", () => {
 			const entries = getChangelogEntries(
 				loadSiteFiles("test/fixtures/changelog-site"),
-				new DoculaOptions(),
+				defaultSiteOptions,
 			);
 			expect(entries.length).toBe(6);
 			// Should be sorted by date descending, invalid dates last
@@ -154,7 +146,7 @@ describe("DoculaBuilder - Changelog", () => {
 
 			const entries = getChangelogEntries(
 				loadSiteFiles(sitePath),
-				new DoculaOptions(),
+				defaultSiteOptions,
 			);
 			expect(entries.length).toBe(1);
 			expect(entries[0].title).toBe("MDX Entry");
@@ -164,7 +156,7 @@ describe("DoculaBuilder - Changelog", () => {
 		it("should exclude changelog entries with draft: true in front matter", () => {
 			const entries = getChangelogEntries(
 				loadSiteFiles("test/fixtures/changelog-site"),
-				new DoculaOptions(),
+				defaultSiteOptions,
 			);
 			const slugs = entries.map((e) => e.slug);
 			expect(slugs).not.toContain("2025-03-01-draft-entry");
@@ -173,7 +165,7 @@ describe("DoculaBuilder - Changelog", () => {
 
 		it("should set draft to false when not specified in front matter", () => {
 			const entry = getSiteChangelogEntry(
-				new DoculaOptions(),
+				defaultSiteOptions,
 				"test/fixtures/changelog-site",
 				"2025-01-15-new-feature",
 			);
@@ -182,7 +174,7 @@ describe("DoculaBuilder - Changelog", () => {
 
 		it("should parse a changelog entry correctly", () => {
 			const entry = getSiteChangelogEntry(
-				new DoculaOptions(),
+				defaultSiteOptions,
 				"test/fixtures/changelog-site",
 				"2025-01-15-new-feature",
 			);
@@ -199,7 +191,7 @@ describe("DoculaBuilder - Changelog", () => {
 
 		it("should handle string dates in changelog entries", () => {
 			const entry = getSiteChangelogEntry(
-				new DoculaOptions(),
+				defaultSiteOptions,
 				"test/fixtures/changelog-site",
 				"2024-11-01-string-date",
 			);
@@ -210,7 +202,7 @@ describe("DoculaBuilder - Changelog", () => {
 
 		it("should parse SEO frontmatter fields from changelog entry", () => {
 			const entry = getSiteChangelogEntry(
-				new DoculaOptions(),
+				defaultSiteOptions,
 				"test/fixtures/changelog-site",
 				"2025-04-01-seo-entry",
 			);
@@ -224,7 +216,7 @@ describe("DoculaBuilder - Changelog", () => {
 
 		it("should have undefined SEO fields when not in frontmatter", () => {
 			const entry = getSiteChangelogEntry(
-				new DoculaOptions(),
+				defaultSiteOptions,
 				"test/fixtures/changelog-site",
 				"2025-01-15-new-feature",
 			);
@@ -245,7 +237,7 @@ describe("DoculaBuilder - Changelog", () => {
 						},
 					],
 				]),
-				new DoculaOptions(),
+				defaultSiteOptions,
 			);
 			expect(entry.title).toBe("2026-03-02-missing-fields");
 			expect(entry.date).toBe("");
@@ -262,9 +254,6 @@ describe("DoculaBuilder - Changelog", () => {
 				siteUrl: "http://foo.com",
 				siteTitle: "docula",
 				siteDescription: "Beautiful Website for Your Projects",
-				sitePath: "test/fixtures/changelog-site",
-				templatePath: "test/fixtures/template-example",
-				output: "",
 				hasChangelog: true,
 				changelogEntries: [
 					{
@@ -291,8 +280,8 @@ describe("DoculaBuilder - Changelog", () => {
 
 			const changelog = getFileText(
 				await renderChangelogPage(
-					templateRenderer(data.templatePath),
-					new DoculaOptions(),
+					templateRenderer("test/fixtures/template-example"),
+					defaultSiteOptions,
 					data,
 				),
 				"changelog/index.html",
@@ -308,9 +297,6 @@ describe("DoculaBuilder - Changelog", () => {
 				siteUrl: "http://foo.com",
 				siteTitle: "docula",
 				siteDescription: "Beautiful Website for Your Projects",
-				sitePath: "test/fixtures/changelog-site",
-				templatePath: "test/fixtures/template-example",
-				output: "",
 				hasChangelog: true,
 				changelogEntries: [
 					{
@@ -337,7 +323,7 @@ describe("DoculaBuilder - Changelog", () => {
 
 			const entryPage = getFileText(
 				await renderChangelogEntryPages(
-					templateRenderer(data.templatePath),
+					templateRenderer("test/fixtures/template-example"),
 					data,
 				),
 				"changelog/test-entry/index.html",
@@ -352,9 +338,6 @@ describe("DoculaBuilder - Changelog", () => {
 				siteUrl: "http://foo.com",
 				siteTitle: "docula",
 				siteDescription: "Beautiful Website for Your Projects",
-				sitePath: "test/fixtures/single-page-site",
-				templatePath: "test/fixtures/template-example",
-				output: "",
 				hasChangelog: false,
 				changelogEntries: [],
 				templates: { home: "home.hbs", changelog: "changelog.hbs" },
@@ -362,8 +345,8 @@ describe("DoculaBuilder - Changelog", () => {
 
 			expect(
 				await renderChangelogPage(
-					templateRenderer(data.templatePath),
-					new DoculaOptions(),
+					templateRenderer("test/fixtures/template-example"),
+					defaultSiteOptions,
 					data,
 				),
 			).toEqual([]);
@@ -375,9 +358,6 @@ describe("DoculaBuilder - Changelog", () => {
 				siteUrl: "http://foo.com",
 				siteTitle: "docula",
 				siteDescription: "Beautiful Website for Your Projects",
-				sitePath: "test/fixtures/single-page-site",
-				templatePath: "test/fixtures/template-example",
-				output: "",
 				hasChangelog: true,
 				templates: {
 					home: "home.hbs",
@@ -387,7 +367,7 @@ describe("DoculaBuilder - Changelog", () => {
 
 			expect(
 				await renderChangelogEntryPages(
-					templateRenderer(data.templatePath),
+					templateRenderer("test/fixtures/template-example"),
 					data,
 				),
 			).toEqual([]);
@@ -399,9 +379,6 @@ describe("DoculaBuilder - Changelog", () => {
 				siteUrl: "http://foo.com",
 				siteTitle: "docula",
 				siteDescription: "Beautiful Website for Your Projects",
-				sitePath: "test/fixtures/changelog-site",
-				templatePath: "test/fixtures/template-example",
-				output: "",
 				hasChangelog: true,
 				changelogEntries: [
 					{
@@ -424,7 +401,7 @@ describe("DoculaBuilder - Changelog", () => {
 			};
 
 			const sitemap = getFileText(
-				renderSiteMapPage(data, new DoculaOptions()),
+				renderSiteMapPage(data, defaultSiteOptions),
 				"sitemap.xml",
 			);
 			expect(sitemap).toContain("<loc>http://foo.com/changelog</loc>");
@@ -439,9 +416,6 @@ describe("DoculaBuilder - Changelog", () => {
 				siteUrl: "http://foo.com",
 				siteTitle: "docula",
 				siteDescription: "Beautiful Website for Your Projects",
-				sitePath: "test/fixtures/changelog-site",
-				templatePath: "test/fixtures/template-example",
-				output: "",
 				hasChangelog: true,
 				templates: {
 					home: "home.hbs",
@@ -450,7 +424,7 @@ describe("DoculaBuilder - Changelog", () => {
 			};
 
 			const sitemap = getFileText(
-				renderSiteMapPage(data, new DoculaOptions()),
+				renderSiteMapPage(data, defaultSiteOptions),
 				"sitemap.xml",
 			);
 			expect(sitemap).toContain("<loc>http://foo.com/changelog</loc>");
@@ -462,9 +436,6 @@ describe("DoculaBuilder - Changelog", () => {
 				siteUrl: "http://foo.com",
 				siteTitle: "docula",
 				siteDescription: "Beautiful Website for Your Projects",
-				sitePath: "test/fixtures/single-page-site",
-				templatePath: "test/fixtures/template-example",
-				output: "",
 				hasChangelog: false,
 				templates: {
 					home: "home.hbs",
@@ -472,7 +443,7 @@ describe("DoculaBuilder - Changelog", () => {
 			};
 
 			const sitemap = getFileText(
-				renderSiteMapPage(data, new DoculaOptions()),
+				renderSiteMapPage(data, defaultSiteOptions),
 				"sitemap.xml",
 			);
 			expect(sitemap).not.toContain("<loc>http://foo.com/changelog</loc>");
@@ -544,7 +515,7 @@ describe("DoculaBuilder - Changelog", () => {
 
 		it("should generate preview from markdown content", () => {
 			const entry = getSiteChangelogEntry(
-				new DoculaOptions(),
+				defaultSiteOptions,
 				"test/fixtures/changelog-site",
 				"2025-01-15-new-feature",
 			);
@@ -587,7 +558,7 @@ describe("DoculaBuilder - Changelog", () => {
 						},
 					],
 				]),
-				new DoculaOptions(),
+				defaultSiteOptions,
 			);
 			expect(entry.previewImage).toBe("/img/preview.png");
 		});
@@ -722,7 +693,7 @@ describe("DoculaBuilder - Changelog", () => {
 		});
 
 		it("should build paginated changelog pages", async () => {
-			const options = new DoculaOptions();
+			const options: DoculaSiteOptions = { ...defaultSiteOptions };
 			options.changelogPerPage = 2;
 
 			const entries = [];
@@ -747,9 +718,6 @@ describe("DoculaBuilder - Changelog", () => {
 				siteUrl: "http://foo.com",
 				siteTitle: "docula",
 				siteDescription: "Beautiful Website for Your Projects",
-				sitePath: "test/fixtures/changelog-site",
-				templatePath: "test/fixtures/template-example",
-				output: "",
 				hasChangelog: true,
 				changelogEntries: entries,
 				templates: {
@@ -760,7 +728,7 @@ describe("DoculaBuilder - Changelog", () => {
 			};
 
 			const files = await renderChangelogPage(
-				templateRenderer(data.templatePath),
+				templateRenderer("test/fixtures/template-example"),
 				options,
 				data,
 			);
@@ -782,7 +750,7 @@ describe("DoculaBuilder - Changelog", () => {
 		});
 
 		it("should include paginated changelog pages in sitemap", () => {
-			const options = new DoculaOptions();
+			const options: DoculaSiteOptions = { ...defaultSiteOptions };
 			options.changelogPerPage = 2;
 
 			const entries = [];
@@ -805,9 +773,6 @@ describe("DoculaBuilder - Changelog", () => {
 				siteUrl: "http://foo.com",
 				siteTitle: "docula",
 				siteDescription: "Beautiful Website for Your Projects",
-				sitePath: "test/fixtures/changelog-site",
-				templatePath: "test/fixtures/template-example",
-				output: "",
 				hasChangelog: true,
 				changelogEntries: entries,
 				templates: {
@@ -947,7 +912,7 @@ describe("DoculaBuilder - Changelog", () => {
 			];
 			const entries = getReleasesAsChangelogEntries(
 				releases,
-				new DoculaOptions(),
+				defaultSiteOptions,
 			);
 			expect(entries.length).toBe(2);
 			expect(entries[0].title).toBe("v1.0.0");
@@ -955,7 +920,7 @@ describe("DoculaBuilder - Changelog", () => {
 		});
 
 		it("should return empty array for empty releases", () => {
-			const entries = getReleasesAsChangelogEntries([], new DoculaOptions());
+			const entries = getReleasesAsChangelogEntries([], defaultSiteOptions);
 			expect(entries).toStrictEqual([]);
 		});
 
@@ -1188,9 +1153,6 @@ describe("DoculaBuilder - Changelog", () => {
 				siteUrl: "http://foo.com",
 				siteTitle: "My Site",
 				siteDescription: "Site description",
-				sitePath: "test/fixtures/changelog-site",
-				templatePath: "test/fixtures/template-example",
-				output: "",
 				changelogEntries: [
 					{
 						title: "Release v2.0",
@@ -1257,9 +1219,6 @@ describe("DoculaBuilder - Changelog", () => {
 				siteUrl: "http://foo.com",
 				siteTitle: "docula",
 				siteDescription: "Beautiful Website for Your Projects",
-				sitePath: "test/fixtures/changelog-site",
-				templatePath: "test/fixtures/template-example",
-				output: "",
 				changelogEntries: [],
 			};
 
@@ -1272,9 +1231,6 @@ describe("DoculaBuilder - Changelog", () => {
 				siteUrl: "http://foo.com",
 				siteTitle: "docula",
 				siteDescription: "Beautiful Website for Your Projects",
-				sitePath: "test/fixtures/changelog-site",
-				templatePath: "test/fixtures/template-example",
-				output: "",
 			};
 
 			expect(renderChangelogFeedJson(data)).toEqual([]);
@@ -1286,9 +1242,6 @@ describe("DoculaBuilder - Changelog", () => {
 				siteUrl: "http://foo.com",
 				siteTitle: "docula",
 				siteDescription: "Beautiful Website for Your Projects",
-				sitePath: "test/fixtures/changelog-site",
-				templatePath: "test/fixtures/template-example",
-				output: "",
 				changelogEntries: [
 					{
 						title: "Minimal Entry",
@@ -1322,9 +1275,6 @@ describe("DoculaBuilder - Changelog", () => {
 				siteUrl: "http://foo.com",
 				siteTitle: "docula",
 				siteDescription: "Beautiful Website for Your Projects",
-				sitePath: "test/fixtures/changelog-site",
-				templatePath: "test/fixtures/template-example",
-				output: "",
 				changelogEntries: [
 					{
 						title: "Release v1.0",
@@ -1356,9 +1306,6 @@ describe("DoculaBuilder - Changelog", () => {
 				siteUrl: "http://foo.com",
 				siteTitle: "docula",
 				siteDescription: "Beautiful Website for Your Projects",
-				sitePath: "test/fixtures/changelog-site",
-				templatePath: "test/fixtures/template-example",
-				output: "",
 				hasChangelog: true,
 				templates: {
 					home: "home.hbs",
@@ -1380,7 +1327,7 @@ describe("DoculaBuilder - Changelog", () => {
 			};
 
 			const sitemap = getFileText(
-				renderSiteMapPage(data, new DoculaOptions()),
+				renderSiteMapPage(data, defaultSiteOptions),
 				"sitemap.xml",
 			);
 			expect(sitemap).toContain("<loc>http://foo.com/changelog.json</loc>");
@@ -1395,13 +1342,10 @@ describe("DoculaBuilder - Changelog", () => {
 				siteUrl: "http://foo.com",
 				siteTitle: "docula",
 				siteDescription: "Beautiful Website for Your Projects",
-				sitePath: "test/fixtures/changelog-site",
-				templatePath: "test/fixtures/template-example",
-				output: "",
 			};
 
 			const sitemap = getFileText(
-				renderSiteMapPage(data, new DoculaOptions()),
+				renderSiteMapPage(data, defaultSiteOptions),
 				"sitemap.xml",
 			);
 			expect(sitemap).not.toContain("changelog.json");
@@ -1411,16 +1355,13 @@ describe("DoculaBuilder - Changelog", () => {
 
 	describe("Docula Builder - Build Changelog Latest Feed JSON", () => {
 		it("should build changelog-latest.json limited to changelogPerPage entries", () => {
-			const options = new DoculaOptions();
+			const options: DoculaSiteOptions = { ...defaultSiteOptions };
 			options.changelogPerPage = 2;
 			const data: DoculaData = {
 				...defaultPathFields,
 				siteUrl: "http://foo.com",
 				siteTitle: "My Site",
 				siteDescription: "Site description",
-				sitePath: "test/fixtures/changelog-site",
-				templatePath: "test/fixtures/template-example",
-				output: "",
 				changelogEntries: [
 					{
 						title: "Release v3.0",
@@ -1473,16 +1414,13 @@ describe("DoculaBuilder - Changelog", () => {
 		});
 
 		it("should include all entries when fewer than changelogPerPage", () => {
-			const options = new DoculaOptions();
+			const options: DoculaSiteOptions = { ...defaultSiteOptions };
 			options.changelogPerPage = 20;
 			const data: DoculaData = {
 				...defaultPathFields,
 				siteUrl: "http://foo.com",
 				siteTitle: "docula",
 				siteDescription: "Beautiful Website for Your Projects",
-				sitePath: "test/fixtures/changelog-site",
-				templatePath: "test/fixtures/template-example",
-				output: "",
 				changelogEntries: [
 					{
 						title: "Release v1.0",
@@ -1514,13 +1452,10 @@ describe("DoculaBuilder - Changelog", () => {
 				siteUrl: "http://foo.com",
 				siteTitle: "docula",
 				siteDescription: "Beautiful Website for Your Projects",
-				sitePath: "test/fixtures/changelog-site",
-				templatePath: "test/fixtures/template-example",
-				output: "",
 				changelogEntries: [],
 			};
 
-			expect(renderChangelogLatestFeedJson(data, new DoculaOptions())).toEqual(
+			expect(renderChangelogLatestFeedJson(data, defaultSiteOptions)).toEqual(
 				[],
 			);
 		});
@@ -1531,12 +1466,9 @@ describe("DoculaBuilder - Changelog", () => {
 				siteUrl: "http://foo.com",
 				siteTitle: "docula",
 				siteDescription: "Beautiful Website for Your Projects",
-				sitePath: "test/fixtures/changelog-site",
-				templatePath: "test/fixtures/template-example",
-				output: "",
 			};
 
-			expect(renderChangelogLatestFeedJson(data, new DoculaOptions())).toEqual(
+			expect(renderChangelogLatestFeedJson(data, defaultSiteOptions)).toEqual(
 				[],
 			);
 		});

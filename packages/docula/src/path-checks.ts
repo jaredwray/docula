@@ -165,3 +165,15 @@ export function isSafeCacheDirectory(
 export function toPosixPath(filePath: string): string {
 	return filePath.replaceAll(path.sep, path.posix.sep);
 }
+
+/**
+ * Return true when value contains a `..` path segment.
+ * Empty values are safe. Callers use this for output subdirectory names.
+ */
+export function hasUnsafePathSegment(value: string): boolean {
+	if (value === "") {
+		return false;
+	}
+
+	return value.split(/[\\/]/).some((segment) => segment === "..");
+}

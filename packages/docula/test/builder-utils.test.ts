@@ -6,7 +6,6 @@ import {
 	buildGtmEnvironmentParams,
 	buildUrlPath,
 	escapeXml,
-	hasUnsafePathSegment,
 	isRemoteUrl,
 	normalizePathForUrl,
 	summarizeMarkdown,
@@ -92,21 +91,6 @@ describe("builder-utils", () => {
 
 		it("allows a nested name that starts with two dots", () => {
 			expect(isPathWithinBasePath(path.join(base, "...md"), base)).toBe(true);
-		});
-	});
-
-	describe("hasUnsafePathSegment", () => {
-		it("allows empty values and plain subdirectory names", () => {
-			expect(hasUnsafePathSegment("")).toBe(false);
-			expect(hasUnsafePathSegment("docs")).toBe(false);
-			expect(hasUnsafePathSegment("guides/v1")).toBe(false);
-		});
-
-		it("rejects a parent segment and allows a current-directory segment", () => {
-			expect(hasUnsafePathSegment(".")).toBe(false);
-			expect(hasUnsafePathSegment("..")).toBe(true);
-			expect(hasUnsafePathSegment("docs/../escaped")).toBe(true);
-			expect(hasUnsafePathSegment("docs/./nested")).toBe(false);
 		});
 	});
 

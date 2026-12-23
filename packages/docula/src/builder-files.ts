@@ -6,6 +6,7 @@ import {
 	hashFile,
 	listFilesRecursive,
 } from "./builder-cache.js";
+import type { DoculaOutputCopy, DoculaOutputTarget } from "./builder-output.js";
 import { toOutputPath } from "./builder-utils.js";
 import type { DoculaConsole } from "./console.js";
 import type { DoculaOptions } from "./options.js";
@@ -17,7 +18,7 @@ import {
 	toPosixPath,
 } from "./path-checks.js";
 import { findSwaggerFiles } from "./site-loader.js";
-import type { DoculaData, DoculaOutputCopy } from "./types.js";
+import type { DoculaData } from "./types.js";
 
 function copyDirectory(source: string, target: string): void {
 	const files = fs.readdirSync(source);
@@ -70,11 +71,12 @@ export type DoculaAssetGroup = {
 export function listAssets(
 	hash: Hashery,
 	options: DoculaOptions,
+	target: DoculaOutputTarget,
 	data: DoculaData,
 	previousAssets: Record<string, string>,
 	currentAssets: Record<string, string>,
 ): DoculaAssetGroup[] {
-	const { sitePath, templatePath } = data;
+	const { sitePath, templatePath, output } = target;
 
 	// Record the hash of an asset, and tell if it is the hash of the last build
 	const hashAsset = (key: string, filePath: string): boolean => {
@@ -140,7 +142,7 @@ export function listAssets(
 	if (isConfinedDirectory(`${sitePath}/public`, sitePath)) {
 		groups.push({
 			step: "Copying public folder...",
-			files: listPublicFiles(sitePath, "public", data.output).map((file) => ({
+			files: listPublicFiles(sitePath, "public", output).map((file) => ({
 				path: file.slice("public/".length),
 				source: file,
 				unchanged: hashAsset(file, `${sitePath}/${file}`),
@@ -151,8 +153,8 @@ export function listAssets(
 
 	groups.push({
 		files: [
-			...listChangelogAssets(options, data),
-			...listDocumentAssets(options, data),
+			...listChangelogAssets(options, sitePath, data),
+			...listDocumentAssets(options, sitePath, data),
 		],
 	});
 
@@ -213,10 +215,11 @@ function listPublicFiles(
 
 function listChangelogAssets(
 	options: DoculaOptions,
+	sitePath: string,
 	data: DoculaData,
 ): DoculaOutputCopy[] {
-	const changelogPath = `${data.sitePath}/changelog`;
-	if (!isConfinedDirectory(changelogPath, data.sitePath)) {
+	const changelogPath = `${sitePath}/changelog`;
+	if (!isConfinedDirectory(changelogPath, sitePath)) {
 		return [];
 	}
 
@@ -232,6 +235,7 @@ function listChangelogAssets(
  */
 function listDocumentAssets(
 	options: DoculaOptions,
+	sitePath: string,
 	data: DoculaData,
 ): DoculaOutputCopy[] {
 	const results: DoculaOutputCopy[] = [];
@@ -239,15 +243,15 @@ function listDocumentAssets(
 	/* v8 ignore next -- @preserve */
 	for (const document of data.documents ?? []) {
 		const sourceDir = path.posix.dirname(document.documentPath);
-		const sourcePath = `${data.sitePath}/${sourceDir}`;
-		if (!isPathWithinBasePath(sourcePath, data.sitePath)) {
+		const sourcePath = `${sitePath}/${sourceDir}`;
+		if (!isPathWithinBasePath(sourcePath, sitePath)) {
 			continue;
 		}
 
 		for (const asset of listContentAssets(options, sourcePath)) {
 			if (
 				document.markdown.includes(asset) &&
-				isConfinedRegularFile(`${sourcePath}/${asset}`, data.sitePath)
+				isConfinedRegularFile(`${sourcePath}/${asset}`, sitePath)
 			) {
 				results.push({
 					path: toOutputPath(

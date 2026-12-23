@@ -288,8 +288,12 @@ export function renderFeedPage(data: DoculaData): DoculaOutputFile[] {
 
 export function renderRobotsPage(data: DoculaData): DoculaOutputFile[] {
 	return [
-		data.hasRobotsTxt
-			? { path: "robots.txt", source: "robots.txt" }
-			: { path: "robots.txt", content: "User-agent: *\nDisallow:" },
+		data.robotsTxtOverride === undefined
+			? { path: "robots.txt", content: "User-agent: *\nDisallow:" }
+			: {
+					path: "robots.txt",
+					content: data.robotsTxtOverride,
+					source: "robots.txt",
+				},
 	];
 }

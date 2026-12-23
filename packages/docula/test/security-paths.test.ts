@@ -18,6 +18,7 @@ import {
 import { writeOutputFiles } from "../src/builder-output.js";
 import { DoculaConsole } from "../src/console.js";
 import { DoculaOptions } from "../src/options.js";
+import { hasUnsafePathSegment } from "../src/path-checks.js";
 import { loadSiteFiles } from "../src/site-loader.js";
 import {
 	cleanupAfterEach,
@@ -112,6 +113,21 @@ async function expectLinkedOutputRefused(
 	expect(fs.existsSync(outsideFile)).toBe(false);
 	fs.unlinkSync(target);
 }
+
+describe("hasUnsafePathSegment", () => {
+	it("allows empty values and plain subdirectory names", () => {
+		expect(hasUnsafePathSegment("")).toBe(false);
+		expect(hasUnsafePathSegment("docs")).toBe(false);
+		expect(hasUnsafePathSegment("guides/v1")).toBe(false);
+	});
+
+	it("rejects a parent segment and allows a current-directory segment", () => {
+		expect(hasUnsafePathSegment(".")).toBe(false);
+		expect(hasUnsafePathSegment("..")).toBe(true);
+		expect(hasUnsafePathSegment("docs/../escaped")).toBe(true);
+		expect(hasUnsafePathSegment("docs/./nested")).toBe(false);
+	});
+});
 
 describe("security path confinement", () => {
 	afterEach(() => {
@@ -624,6 +640,7 @@ describe("security path confinement", () => {
 		const assets = listAssets(
 			testHash,
 			options,
+			{ sitePath, templatePath: options.templatePath, output },
 			{
 				...options,
 				documents: [
@@ -655,6 +672,7 @@ describe("security path confinement", () => {
 		const assets = listAssets(
 			testHash,
 			options,
+			{ sitePath, templatePath: options.templatePath, output },
 			{
 				...options,
 				documents: [

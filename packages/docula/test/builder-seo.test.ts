@@ -10,6 +10,7 @@ import {
 	resolveOpenGraphData,
 } from "../src/builder-seo.js";
 import { DoculaOptions } from "../src/options.js";
+import { defaultSiteOptions } from "../src/site-options.js";
 import {
 	cleanupAfterEachBuildOnly,
 	cloneFixture,
@@ -38,9 +39,6 @@ describe("DoculaBuilder - SEO", () => {
 			siteUrl: "http://foo.com",
 			siteTitle: "docula",
 			siteDescription: "Beautiful Website for Your Projects",
-			sitePath: "test/fixtures/single-page-site",
-			templatePath: "test/fixtures/template-example",
-			output: "",
 		};
 	}
 
@@ -79,7 +77,7 @@ describe("DoculaBuilder - SEO", () => {
 			const data = makeDoculaData();
 
 			const sitemap = getFileText(
-				renderSiteMapPage(data, new DoculaOptions()),
+				renderSiteMapPage(data, defaultSiteOptions),
 				"sitemap.xml",
 			);
 			expect(sitemap).toContain("<loc>http://foo.com</loc>");
@@ -90,9 +88,6 @@ describe("DoculaBuilder - SEO", () => {
 				siteUrl: "http://foo.com",
 				siteTitle: "docula",
 				siteDescription: "Beautiful Website for Your Projects",
-				sitePath: "test/fixtures/multi-page-site",
-				templatePath: "test/fixtures/template-example",
-				output: "",
 				documents: [
 					{
 						title: "Guide",
@@ -111,7 +106,7 @@ describe("DoculaBuilder - SEO", () => {
 			};
 
 			const sitemap = getFileText(
-				renderSiteMapPage(data, new DoculaOptions()),
+				renderSiteMapPage(data, defaultSiteOptions),
 				"sitemap.xml",
 			);
 			expect(sitemap).toContain("<loc>http://foo.com/feed.xml</loc>");
@@ -125,9 +120,6 @@ describe("DoculaBuilder - SEO", () => {
 				siteUrl: "http://foo.com",
 				siteTitle: "docula & docs",
 				siteDescription: "Beautiful <docs> & updates",
-				sitePath: "test/fixtures/multi-page-site",
-				templatePath: "test/fixtures/template-example",
-				output: "",
 				documents: [
 					{
 						title: "Guide",
@@ -176,9 +168,6 @@ describe("DoculaBuilder - SEO", () => {
 				siteUrl: "http://foo.com",
 				siteTitle: "docula",
 				siteDescription: "Beautiful Website for Your Projects",
-				sitePath: "test/fixtures/multi-page-site",
-				templatePath: "test/fixtures/template-example",
-				output: "",
 				documents: [
 					{
 						title: "Guide",
@@ -210,9 +199,6 @@ describe("DoculaBuilder - SEO", () => {
 				siteUrl: "http://foo.com",
 				siteTitle: "docula",
 				siteDescription: "Beautiful Website for Your Projects",
-				sitePath: "test/fixtures/multi-page-site",
-				templatePath: "test/fixtures/template-example",
-				output: "",
 				documents: [
 					{
 						title: "Guide",
@@ -245,9 +231,6 @@ describe("DoculaBuilder - SEO", () => {
 				siteUrl: "http://foo.com",
 				siteTitle: "docula",
 				siteDescription: "Beautiful Website for Your Projects",
-				sitePath: "test/fixtures/multi-page-site",
-				templatePath: "test/fixtures/template-example",
-				output: "",
 				documents: [
 					{
 						title: "Guide",
@@ -279,9 +262,6 @@ describe("DoculaBuilder - SEO", () => {
 				siteUrl: "http://foo.com",
 				siteTitle: "docula",
 				siteDescription: "Beautiful Website for Your Projects",
-				sitePath: "test/fixtures/multi-page-site",
-				templatePath: "test/fixtures/template-example",
-				output: "",
 				documents: [
 					{
 						title: "Guide",
@@ -313,9 +293,6 @@ describe("DoculaBuilder - SEO", () => {
 				siteUrl: "http://foo.com",
 				siteTitle: "docula",
 				siteDescription: "Beautiful Website for Your Projects",
-				sitePath: "test/fixtures/single-page-site",
-				templatePath: "test/fixtures/template-example",
-				output: "",
 			};
 
 			expect(renderFeedPage(data)).toEqual([]);
@@ -327,9 +304,6 @@ describe("DoculaBuilder - SEO", () => {
 				siteUrl: "http://foo.com",
 				siteTitle: "docula",
 				siteDescription: "Beautiful Website for Your Projects",
-				sitePath: "test/fixtures/changelog-site",
-				templatePath: "test/fixtures/template-example",
-				output: "",
 				openApiSpecs: [{ name: "API Reference", url: "/api/swagger.json" }],
 				hasApi: true,
 				hasChangelog: true,
@@ -376,11 +350,12 @@ describe("DoculaBuilder - SEO", () => {
 			data.templates = {
 				home: "home.hbs",
 			};
-			data.sitePath = "site";
-			data.templatePath = "test/fixtures/template-example";
 
 			const index = getFileText(
-				await renderIndexPage(templateRenderer(data.templatePath), data),
+				await renderIndexPage(
+					templateRenderer("test/fixtures/template-example"),
+					data,
+				),
 				"index.html",
 			);
 			expect(index).toContain("<title>docula</title>");
@@ -392,9 +367,6 @@ describe("DoculaBuilder - SEO", () => {
 				siteUrl: "http://foo.com",
 				siteTitle: "docula",
 				siteDescription: "Site fallback description",
-				sitePath: "test/fixtures/single-page-site",
-				templatePath: "templates/modern",
-				output: "",
 				templates: { home: "home.hbs" },
 				readmeMetadata: {
 					description: "Enriched README description",
@@ -405,7 +377,7 @@ describe("DoculaBuilder - SEO", () => {
 			};
 
 			const index = getFileText(
-				await renderIndexPage(templateRenderer(data.templatePath), data),
+				await renderIndexPage(templateRenderer("templates/modern"), data),
 				"index.html",
 			);
 			expect(index).toContain(
@@ -420,14 +392,11 @@ describe("DoculaBuilder - SEO", () => {
 				siteUrl: "http://foo.com",
 				siteTitle: "docula",
 				siteDescription: "Site fallback description",
-				sitePath: "test/fixtures/single-page-site",
-				templatePath: "templates/modern",
-				output: "",
 				templates: { home: "home.hbs" },
 			};
 
 			const index = getFileText(
-				await renderIndexPage(templateRenderer(data.templatePath), data),
+				await renderIndexPage(templateRenderer("templates/modern"), data),
 				"index.html",
 			);
 			expect(index).toContain(
@@ -444,9 +413,6 @@ describe("DoculaBuilder - SEO", () => {
 				siteUrl: "https://example.com",
 				siteTitle: "Test Site",
 				siteDescription: "Test Description",
-				sitePath: "",
-				templatePath: "",
-				output: "",
 			};
 			expect(resolveOpenGraphData(data, "/")).toEqual({});
 		});
@@ -457,9 +423,6 @@ describe("DoculaBuilder - SEO", () => {
 				siteUrl: "https://example.com",
 				siteTitle: "Test Site",
 				siteDescription: "Test Description",
-				sitePath: "",
-				templatePath: "",
-				output: "",
 				openGraph: {},
 			};
 			const result = resolveOpenGraphData(data, "/");
@@ -478,9 +441,6 @@ describe("DoculaBuilder - SEO", () => {
 				siteUrl: "https://example.com",
 				siteTitle: "Test Site",
 				siteDescription: "Test Description",
-				sitePath: "",
-				templatePath: "",
-				output: "",
 				openGraph: {
 					title: "OG Title",
 					description: "OG Desc",
@@ -506,9 +466,6 @@ describe("DoculaBuilder - SEO", () => {
 				siteUrl: "https://example.com",
 				siteTitle: "Test Site",
 				siteDescription: "Test Description",
-				sitePath: "",
-				templatePath: "",
-				output: "",
 				openGraph: {
 					title: "Site OG Title",
 					description: "Site OG Desc",
@@ -533,9 +490,6 @@ describe("DoculaBuilder - SEO", () => {
 				siteUrl: "https://example.com",
 				siteTitle: "Test Site",
 				siteDescription: "Test Description",
-				sitePath: "",
-				templatePath: "",
-				output: "",
 				openGraph: {},
 			};
 			const pageData = {
@@ -553,9 +507,6 @@ describe("DoculaBuilder - SEO", () => {
 				siteUrl: "https://example.com",
 				siteTitle: "Test Site",
 				siteDescription: "Test Description",
-				sitePath: "",
-				templatePath: "",
-				output: "",
 				openGraph: {},
 			};
 			const pageData = {
@@ -572,9 +523,6 @@ describe("DoculaBuilder - SEO", () => {
 				siteUrl: "https://example.com",
 				siteTitle: "Test Site",
 				siteDescription: "Test Description",
-				sitePath: "",
-				templatePath: "",
-				output: "",
 				openGraph: {},
 			};
 			const pageData = {
@@ -590,9 +538,6 @@ describe("DoculaBuilder - SEO", () => {
 				siteUrl: "https://example.com",
 				siteTitle: "Test Site",
 				siteDescription: "Test Description",
-				sitePath: "",
-				templatePath: "",
-				output: "",
 				baseUrl: "/docs",
 				openGraph: {},
 			};
@@ -606,9 +551,6 @@ describe("DoculaBuilder - SEO", () => {
 				siteUrl: "https://example.com",
 				siteTitle: "Test Site",
 				siteDescription: "Test Description",
-				sitePath: "",
-				templatePath: "",
-				output: "",
 				openGraph: {
 					siteName: "Brand",
 				},
@@ -627,9 +569,6 @@ describe("DoculaBuilder - SEO", () => {
 			siteUrl: "https://example.com",
 			siteTitle: "Test Site",
 			siteDescription: "Test Description",
-			sitePath: "",
-			templatePath: "",
-			output: "",
 		};
 
 		it("should generate WebSite schema for home page", () => {

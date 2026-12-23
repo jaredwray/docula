@@ -8,7 +8,15 @@ import {
 	isSafeCacheDirectory,
 	removeSymbolicLink,
 } from "./path-checks.js";
-import type { BuildManifest } from "./types.js";
+
+export type BuildManifest = {
+	version: 1;
+	configHash: string;
+	templateHash: string;
+	docs: Record<string, string>;
+	changelog: Record<string, string>;
+	assets: Record<string, string>;
+};
 
 function canUseBuildCache(sitePath: string): boolean {
 	const cacheRoot = path.join(sitePath, ".cache");

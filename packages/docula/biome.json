@@ -58,6 +58,7 @@
 				"src/builder-utils.ts",
 				"src/site-data.ts",
 				"src/site-files.ts",
+				"src/site-options.ts",
 				"src/site-render.ts",
 				"src/template-engine.ts",
 				"src/template-files.ts",
@@ -73,7 +74,6 @@
 									{
 										"group": [
 											"**",
-											"!node:path",
 											"!writr",
 											"!./api-parser.js",
 											"!./builder-api.js",
@@ -86,6 +86,7 @@
 											"!./builder-utils.js",
 											"!./site-data.js",
 											"!./site-files.js",
+											"!./site-options.js",
 											"!./site-render.js",
 											"!./template-engine.js",
 											"!./template-files.js",

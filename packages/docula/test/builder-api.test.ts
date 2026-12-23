@@ -12,6 +12,7 @@ import { renderSiteMapPage } from "../src/builder-seo.js";
 import { DoculaOptions } from "../src/options.js";
 import { safeFetch } from "../src/safe-fetch.js";
 import { loadOpenApiSpecFile } from "../src/site-loader.js";
+import { defaultSiteOptions } from "../src/site-options.js";
 import { createTemplateRenderer } from "../src/template-engine.js";
 import { selectTemplates } from "../src/template-files.js";
 import { loadTemplateFiles } from "../src/template-loader.js";
@@ -55,9 +56,6 @@ describe("DoculaBuilder - API", () => {
 				siteUrl: "http://foo.com",
 				siteTitle: "docula",
 				siteDescription: "Beautiful Website for Your Projects",
-				sitePath: cloneFixture("test/fixtures/single-page-site"),
-				templatePath: "templates/classic",
-				output: "",
 				openApiSpecs: [
 					{
 						name: "API Reference",
@@ -72,7 +70,7 @@ describe("DoculaBuilder - API", () => {
 			};
 
 			const apiPage = getFileText(
-				await renderAllApiPages(templateRenderer(data.templatePath), data),
+				await renderAllApiPages(templateRenderer("templates/classic"), data),
 				"api/index.html",
 			);
 			expect(apiPage).toContain("API Reference");
@@ -85,9 +83,6 @@ describe("DoculaBuilder - API", () => {
 				siteUrl: "http://foo.com",
 				siteTitle: "docula",
 				siteDescription: "Beautiful Website for Your Projects",
-				sitePath: "test/fixtures/single-page-site",
-				templatePath: "templates/classic",
-				output: "",
 				openApiSpecs: [
 					{
 						name: "API Reference",
@@ -102,7 +97,7 @@ describe("DoculaBuilder - API", () => {
 			};
 
 			const sitemap = getFileText(
-				renderSiteMapPage(data, new DoculaOptions()),
+				renderSiteMapPage(data, defaultSiteOptions),
 				"sitemap.xml",
 			);
 			expect(sitemap).toContain("<loc>http://foo.com/api</loc>");
@@ -114,9 +109,6 @@ describe("DoculaBuilder - API", () => {
 				siteUrl: "http://foo.com",
 				siteTitle: "docula",
 				siteDescription: "Beautiful Website for Your Projects",
-				sitePath: "test/fixtures/single-page-site",
-				templatePath: "templates/classic",
-				output: "",
 				openApiSpecs: [
 					{
 						name: "API Reference",
@@ -129,7 +121,7 @@ describe("DoculaBuilder - API", () => {
 			};
 
 			const sitemap = getFileText(
-				renderSiteMapPage(data, new DoculaOptions()),
+				renderSiteMapPage(data, defaultSiteOptions),
 				"sitemap.xml",
 			);
 			expect(sitemap).not.toContain("<loc>http://foo.com/api</loc>");
@@ -318,14 +310,14 @@ describe("DoculaBuilder - API", () => {
 					siteUrl: "http://foo.com",
 					siteTitle: "docula",
 					siteDescription: "Beautiful Website for Your Projects",
-					sitePath: "test/fixtures/empty-site",
-					templatePath: "test/fixtures/template-example",
-					output: "",
 					...values,
 				};
 
 				await expect(
-					renderApiHomePage(templateRenderer(data.templatePath), data),
+					renderApiHomePage(
+						templateRenderer("test/fixtures/template-example"),
+						data,
+					),
 				).rejects.toThrow("No API template or openApiUrl found");
 			},
 		);
@@ -465,9 +457,7 @@ describe("DoculaBuilder - API", () => {
 		});
 
 		it("should not set openApiUrl when array is empty", () => {
-			const options = new DoculaOptions({
-				openApiUrl: [],
-			});
+			const options = new DoculaOptions({ openApiUrl: [] });
 			expect(options.openApiUrl).toBeUndefined();
 		});
 
@@ -558,8 +548,6 @@ describe("DoculaBuilder - API", () => {
 				siteUrl: "http://foo.com",
 				siteTitle: "test",
 				siteDescription: "test",
-				sitePath: "test/fixtures/multi-api-site",
-				templatePath: "templates/modern",
 				output: makeTempDir("build-api-noop"),
 				templates: { home: "home.hbs", api: "api.hbs" },
 			} as DoculaData;
@@ -732,7 +720,7 @@ describe("DoculaBuilder - API", () => {
 			fs.writeFileSync(specPath, '  {"openapi":"3.0.0"}  ');
 			expect(loadOpenApiSpecFile(dir, "/api/swagger.json?v=2")).toEqual({
 				path: "api/swagger.json",
-				content: '{"openapi":"3.0.0"}',
+				content: '  {"openapi":"3.0.0"}  ',
 			});
 		});
 

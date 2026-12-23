@@ -6,7 +6,9 @@ import { renderLlmsFiles } from "../src/builder-llm.js";
 import { renderSiteMapPage } from "../src/builder-seo.js";
 import { DoculaConsole } from "../src/console.js";
 import { DoculaOptions } from "../src/options.js";
-import { loadOpenApiSpecFile, loadSiteFiles } from "../src/site-loader.js";
+import { loadSiteFiles } from "../src/site-loader.js";
+import { defaultSiteOptions } from "../src/site-options.js";
+import type { DoculaSiteOptions } from "../src/types.js";
 import {
 	cleanupAfterEachBuildOnly,
 	getFileText,
@@ -30,16 +32,6 @@ describe("DoculaBuilder - LLM", () => {
 	const console = new DoculaConsole();
 	console.quiet = true;
 
-	const _makeDoculaData = (): DoculaData => ({
-		...defaultPathFields,
-		siteUrl: "http://foo.com",
-		siteTitle: "docula",
-		siteDescription: "Beautiful Website for Your Projects",
-		sitePath: "test/fixtures/single-page-site",
-		templatePath: "test/fixtures/template-example",
-		output: makeTempDir("sitemap-test"),
-	});
-
 	afterEach(() => {
 		cleanupAfterEachBuildOnly();
 	});
@@ -54,18 +46,15 @@ describe("DoculaBuilder - LLM", () => {
 				siteUrl: "http://foo.com",
 				siteTitle: "docula",
 				siteDescription: "Beautiful Website for Your Projects",
-				sitePath: "test/fixtures/multi-page-site",
-				templatePath: "test/fixtures/template-example",
-				output: "",
 			};
 
 			data.documents = getDocuments(
 				loadSiteFiles("test/fixtures/multi-page-site"),
 				data,
-				new DoculaOptions(),
+				defaultSiteOptions,
 			);
 
-			const files = await renderLlmsFiles(new DoculaOptions(), console, data);
+			const files = await renderLlmsFiles(defaultSiteOptions, console, data);
 
 			const llms = getFileText(files, "llms.txt");
 			const llmsFull = getFileText(files, "llms-full.txt");
@@ -90,34 +79,30 @@ describe("DoculaBuilder - LLM", () => {
 				siteUrl: "http://foo.com",
 				siteTitle: "docula",
 				siteDescription: "Beautiful Website for Your Projects",
-				sitePath: "test/fixtures/mega-page-site-no-home-page",
-				templatePath: "templates/modern",
-				output: "",
 				openApiSpecs: [
 					{
 						name: "API Reference",
 						url: "/api/swagger.json",
-						file: loadOpenApiSpecFile(
-							"test/fixtures/mega-page-site-no-home-page",
-							"/api/swagger.json",
-						),
+						file: {
+							path: "api/swagger.json",
+							content: '\n{ "openapi": "3.0.3" }\n\n',
+						},
 					},
 				],
 				hasApi: true,
 			};
 
 			const llmsFull = getFileText(
-				await renderLlmsFiles(new DoculaOptions(), console, data),
+				await renderLlmsFiles(defaultSiteOptions, console, data),
 				"llms-full.txt",
 			);
 
 			expect(llmsFull).toContain("## API Reference");
 			expect(llmsFull).toContain("URL: http://foo.com/api");
+			// The text of the spec has no empty lines at its start and end
 			expect(llmsFull).toContain(
-				"OpenAPI Spec URL: http://foo.com/api/swagger.json",
+				'OpenAPI Spec URL: http://foo.com/api/swagger.json\n\n{ "openapi": "3.0.3" }\n\n## Changelog',
 			);
-			expect(llmsFull).toContain('"openapi": "3.0.3"');
-			expect(llmsFull).toContain("Mock HTTP API");
 		});
 
 		it("should fall back to OpenAPI URL and preserve non-index doc URLs", async () => {
@@ -126,9 +111,6 @@ describe("DoculaBuilder - LLM", () => {
 				siteUrl: "http://foo.com/",
 				siteTitle: "docula",
 				siteDescription: "Beautiful Website for Your Projects",
-				sitePath: "test/fixtures/single-page-site",
-				templatePath: "test/fixtures/template-example",
-				output: "",
 				openApiSpecs: [{ name: "API Reference", url: "openapi.json?raw=1" }],
 				hasApi: true,
 				documents: [
@@ -148,7 +130,7 @@ describe("DoculaBuilder - LLM", () => {
 				],
 			};
 
-			const files = await renderLlmsFiles(new DoculaOptions(), console, data);
+			const files = await renderLlmsFiles(defaultSiteOptions, console, data);
 
 			const llms = getFileText(files, "llms.txt");
 			const llmsFull = getFileText(files, "llms-full.txt");
@@ -165,14 +147,11 @@ describe("DoculaBuilder - LLM", () => {
 				siteUrl: "http://foo.com",
 				siteTitle: "docula",
 				siteDescription: "Beautiful Website for Your Projects",
-				sitePath: "test/fixtures/single-page-site",
-				templatePath: "test/fixtures/template-example",
-				output: "",
 				hasApi: true,
 			};
 
 			const llmsFull = getFileText(
-				await renderLlmsFiles(new DoculaOptions(), console, data),
+				await renderLlmsFiles(defaultSiteOptions, console, data),
 				"llms-full.txt",
 			);
 			expect(llmsFull).toContain("## API Reference");
@@ -186,15 +165,12 @@ describe("DoculaBuilder - LLM", () => {
 				siteUrl: "http://foo.com",
 				siteTitle: "docula",
 				siteDescription: "Beautiful Website for Your Projects",
-				sitePath: "test/fixtures/single-page-site",
-				templatePath: "test/fixtures/template-example",
-				output: "",
 				openApiSpecs: [{ name: "API Reference", url: "?raw=1" }],
 				hasApi: true,
 			};
 
 			const llmsFull = getFileText(
-				await renderLlmsFiles(new DoculaOptions(), console, data),
+				await renderLlmsFiles(defaultSiteOptions, console, data),
 				"llms-full.txt",
 			);
 			expect(llmsFull).toContain("OpenAPI Spec URL: http://foo.com/?raw=1");
@@ -305,15 +281,12 @@ describe("DoculaBuilder - LLM", () => {
 				siteUrl: "http://foo.com",
 				siteTitle: "docula",
 				siteDescription: "Beautiful Website for Your Projects",
-				sitePath: "test/fixtures/changelog-site",
-				templatePath: "test/fixtures/template-example",
-				output: "",
 				hasChangelog: true,
 				changelogEntries,
 			};
 
 			const llms = getFileText(
-				await renderLlmsFiles(new DoculaOptions(), console, data),
+				await renderLlmsFiles(defaultSiteOptions, console, data),
 				"llms.txt",
 			);
 			const changelogLines = llms.split("\n").filter((line) => {
@@ -354,15 +327,12 @@ describe("DoculaBuilder - LLM", () => {
 				siteUrl: "http://foo.com",
 				siteTitle: "docula",
 				siteDescription: "Beautiful Website for Your Projects",
-				sitePath: "test/fixtures/changelog-site",
-				templatePath: "test/fixtures/template-example",
-				output: "",
 				hasChangelog: true,
 				changelogEntries,
 			};
 
 			const llmsFull = getFileText(
-				await renderLlmsFiles(new DoculaOptions(), console, data),
+				await renderLlmsFiles(defaultSiteOptions, console, data),
 				"llms-full.txt",
 			);
 			const entryHeadings = llmsFull
@@ -428,18 +398,13 @@ describe("DoculaBuilder - LLM", () => {
 		});
 
 		it("should skip llms generation when enableLlmsTxt is false", async () => {
-			const options = new DoculaOptions();
-			options.quiet = true;
+			const options: DoculaSiteOptions = { ...defaultSiteOptions };
 			options.enableLlmsTxt = false;
-			options.quiet = true;
 			const data: DoculaData = {
 				...defaultPathFields,
 				siteUrl: "http://foo.com",
 				siteTitle: "docula",
 				siteDescription: "Beautiful Website for Your Projects",
-				sitePath: "test/fixtures/multi-page-site",
-				templatePath: "test/fixtures/template-example",
-				output: "",
 			};
 
 			expect(await renderLlmsFiles(options, console, data)).toEqual([]);
@@ -451,9 +416,6 @@ describe("DoculaBuilder - LLM", () => {
 				siteUrl: "http://foo.com",
 				siteTitle: "docula",
 				siteDescription: "Beautiful Website for Your Projects",
-				sitePath: "test/fixtures/changelog-site",
-				templatePath: "test/fixtures/template-example",
-				output: "",
 				openApiSpecs: [{ name: "API Reference", url: "/api/swagger.json" }],
 				hasApi: true,
 				hasChangelog: true,
@@ -493,7 +455,7 @@ describe("DoculaBuilder - LLM", () => {
 			};
 
 			const sitemap = getFileText(
-				renderSiteMapPage(data, new DoculaOptions()),
+				renderSiteMapPage(data, defaultSiteOptions),
 				"sitemap.xml",
 			);
 			expect(sitemap).not.toContain("llms.txt");
@@ -506,9 +468,6 @@ describe("DoculaBuilder - LLM", () => {
 				siteUrl: "http://foo.com",
 				siteTitle: "docula",
 				siteDescription: "Beautiful Website for Your Projects",
-				sitePath: "test/fixtures/multi-api-site",
-				templatePath: "test/fixtures/template-example",
-				output: "",
 				openApiSpecs: [
 					{ name: "Local API", url: "/api/petstore/swagger.json" },
 					{ name: "Remote API", url: "https://mockhttp.org/docs/json" },
@@ -517,7 +476,7 @@ describe("DoculaBuilder - LLM", () => {
 			};
 
 			const llmsFull = getFileText(
-				await renderLlmsFiles(new DoculaOptions(), console, data),
+				await renderLlmsFiles(defaultSiteOptions, console, data),
 				"llms-full.txt",
 			);
 			expect(llmsFull).toContain("### Local API");

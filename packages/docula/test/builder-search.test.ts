@@ -11,8 +11,8 @@ import {
 	stripIndexHtml,
 } from "../src/builder-search.js";
 import { DoculaConsole } from "../src/console.js";
-import { DoculaOptions } from "../src/options.js";
 import { loadSiteFiles } from "../src/site-loader.js";
+import { defaultSiteOptions } from "../src/site-options.js";
 import type { DoculaChangelogEntry, DoculaDocument } from "../src/types.js";
 import { getFileText } from "./test-helpers.js";
 
@@ -31,9 +31,6 @@ const baseData: DoculaData = {
 	siteUrl: "http://foo.com",
 	siteTitle: "docula",
 	siteDescription: "Beautiful Website for Your Projects",
-	sitePath: "test/fixtures/single-page-site",
-	templatePath: "test/fixtures/template-example",
-	output: "test/temp/search-test",
 };
 
 function makeDocument(overrides: Partial<DoculaDocument>): DoculaDocument {
@@ -367,7 +364,7 @@ describe("builder-search", () => {
 			data.documents = getDocuments(
 				loadSiteFiles("test/fixtures/multi-page-site"),
 				data,
-				new DoculaOptions(),
+				defaultSiteOptions,
 			);
 
 			const index = getFileText(

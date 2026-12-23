@@ -29,6 +29,7 @@ import { renderSiteMapPage } from "../src/builder-seo.js";
 import { escapeXml } from "../src/builder-utils.js";
 import { DoculaOptions } from "../src/options.js";
 import { loadSiteFiles } from "../src/site-loader.js";
+import { defaultSiteOptions } from "../src/site-options.js";
 import { findTemplateFile } from "../src/template-files.js";
 import { loadTemplateFiles } from "../src/template-loader.js";
 import {
@@ -2625,11 +2626,7 @@ describe("DoculaBuilder", () => {
 
 	describe("Docula Builder - Configurable Paths", () => {
 		it("should use custom docsPath for document urlPaths", () => {
-			const options = new DoculaOptions({
-				quiet: true,
-				sitePath: "test/fixtures/multi-page-site",
-				docsPath: "guide",
-			});
+			const options = { ...defaultSiteOptions, docsPath: "guide" };
 			const doc = getSiteDocument(
 				options,
 				"test/fixtures/multi-page-site",
@@ -2640,11 +2637,7 @@ describe("DoculaBuilder", () => {
 		});
 
 		it("should place docs at root when docsPath is empty", () => {
-			const options = new DoculaOptions({
-				quiet: true,
-				sitePath: "test/fixtures/multi-page-site",
-				docsPath: "",
-			});
+			const options = { ...defaultSiteOptions, docsPath: "" };
 			const doc = getSiteDocument(
 				options,
 				"test/fixtures/multi-page-site",
@@ -2655,11 +2648,7 @@ describe("DoculaBuilder", () => {
 		});
 
 		it("should use custom changelogPath for changelog entry urlPaths", () => {
-			const options = new DoculaOptions({
-				quiet: true,
-				sitePath: "test/fixtures/changelog-site",
-				changelogPath: "releases",
-			});
+			const options = { ...defaultSiteOptions, changelogPath: "releases" };
 			const entry = getSiteChangelogEntry(
 				options,
 				"test/fixtures/changelog-site",
@@ -2670,39 +2659,29 @@ describe("DoculaBuilder", () => {
 		});
 
 		it("should build docs pages at output root when docsPath is empty", async () => {
-			const options = new DoculaOptions({
-				quiet: true,
-				sitePath: "test/fixtures/multi-page-site",
-				docsPath: "",
-			});
+			const options = { ...defaultSiteOptions, docsPath: "" };
 			const data: DoculaData = {
 				...defaultPathFields,
 				siteUrl: "http://example.com",
 				siteTitle: "Test",
 				siteDescription: "Test Description",
-				sitePath: options.sitePath,
-				templatePath: "test/fixtures/template-example",
-				output: "",
 				docsPath: "",
 				docsUrl: "/",
 				templates: { home: "home.hbs", docPage: "docs.hbs" },
 				documents: getDocuments(
-					loadSiteFiles(options.sitePath),
+					loadSiteFiles("test/fixtures/multi-page-site"),
 					{
 						...defaultPathFields,
 						siteUrl: "http://example.com",
 						siteTitle: "Test",
 						siteDescription: "Test Description",
-						sitePath: options.sitePath,
-						templatePath: "test/fixtures/template-example",
-						output: "",
 					},
 					options,
 				),
 			};
 
 			const files = await renderDocsPages(
-				templateRenderer(data.templatePath),
+				templateRenderer("test/fixtures/template-example"),
 				data,
 			);
 			// Files should be at output root, not under output/docs/
@@ -2717,9 +2696,6 @@ describe("DoculaBuilder", () => {
 				siteUrl: "http://example.com",
 				siteTitle: "Test",
 				siteDescription: "Test Description",
-				sitePath: "test/fixtures/multi-page-site",
-				templatePath: "",
-				output: "",
 				baseUrl: "/docs",
 				docsPath: "",
 				docsUrl: "/docs",
@@ -2745,7 +2721,7 @@ describe("DoculaBuilder", () => {
 			};
 
 			const sitemap = getFileText(
-				renderSiteMapPage(data, new DoculaOptions()),
+				renderSiteMapPage(data, defaultSiteOptions),
 				"sitemap.xml",
 			);
 			expect(sitemap).toContain(
@@ -2759,9 +2735,6 @@ describe("DoculaBuilder", () => {
 				siteUrl: "http://example.com",
 				siteTitle: "Test",
 				siteDescription: "Test Description",
-				sitePath: "test/fixtures/multi-page-site",
-				templatePath: "",
-				output: "",
 				baseUrl: "/docs",
 				docsPath: "",
 				docsUrl: "/docs",
@@ -2776,7 +2749,7 @@ describe("DoculaBuilder", () => {
 			};
 
 			const sitemap = getFileText(
-				renderSiteMapPage(data, new DoculaOptions()),
+				renderSiteMapPage(data, defaultSiteOptions),
 				"sitemap.xml",
 			);
 			expect(sitemap).toContain("<loc>http://example.com/docs/reference</loc>");
@@ -3752,30 +3725,24 @@ describe("DoculaBuilder", () => {
 				siteUrl: "http://example.com",
 				siteTitle: "Test",
 				siteDescription: "Test Description",
-				sitePath: "test/fixtures/single-page-site",
-				templatePath: "test/fixtures/template-example",
-				output: "",
 			};
 			await expect(
-				renderIndexPage(templateRenderer(data.templatePath), data),
+				renderIndexPage(
+					templateRenderer("test/fixtures/template-example"),
+					data,
+				),
 			).rejects.toThrow("No templates found");
 		});
 
 		it("renderDocsHomePage generates sidebar items when none are provided", async () => {
-			const options = new DoculaOptions({
-				quiet: true,
-				sitePath: "test/fixtures/multi-page-site",
-			});
+			const options = defaultSiteOptions;
 			const documents = getDocuments(
-				loadSiteFiles(options.sitePath),
+				loadSiteFiles("test/fixtures/multi-page-site"),
 				{
 					...defaultPathFields,
 					siteUrl: "http://example.com",
 					siteTitle: "Test",
 					siteDescription: "Test Description",
-					sitePath: options.sitePath,
-					templatePath: "test/fixtures/template-example",
-					output: "",
 				},
 				options,
 			);
@@ -3784,15 +3751,15 @@ describe("DoculaBuilder", () => {
 				siteUrl: "http://example.com",
 				siteTitle: "Test",
 				siteDescription: "Test Description",
-				sitePath: options.sitePath,
-				templatePath: "test/fixtures/template-example",
-				output: "",
 				templates: { home: "home.hbs", docPage: "docs.hbs" },
 				documents,
 			};
 			expect(data.sidebarItems).toBeUndefined();
 
-			await renderDocsHomePage(templateRenderer(data.templatePath), data);
+			await renderDocsHomePage(
+				templateRenderer("test/fixtures/template-example"),
+				data,
+			);
 
 			expect(data.sidebarItems).toContainEqual(
 				expect.objectContaining({ name: "Generics Guide" }),
@@ -3800,20 +3767,14 @@ describe("DoculaBuilder", () => {
 		});
 
 		it("renderDocsHomePage reuses existing sidebar items when already present", async () => {
-			const options = new DoculaOptions({
-				quiet: true,
-				sitePath: "test/fixtures/multi-page-site",
-			});
+			const options = defaultSiteOptions;
 			const documents = getDocuments(
-				loadSiteFiles(options.sitePath),
+				loadSiteFiles("test/fixtures/multi-page-site"),
 				{
 					...defaultPathFields,
 					siteUrl: "http://example.com",
 					siteTitle: "Test",
 					siteDescription: "Test Description",
-					sitePath: options.sitePath,
-					templatePath: "test/fixtures/template-example",
-					output: "",
 				},
 				options,
 			);
@@ -3823,15 +3784,15 @@ describe("DoculaBuilder", () => {
 				siteUrl: "http://example.com",
 				siteTitle: "Test",
 				siteDescription: "Test Description",
-				sitePath: options.sitePath,
-				templatePath: "test/fixtures/template-example",
-				output: "",
 				templates: { home: "home.hbs", docPage: "docs.hbs" },
 				documents,
 				sidebarItems: existingSidebar,
 			};
 
-			await renderDocsHomePage(templateRenderer(data.templatePath), data);
+			await renderDocsHomePage(
+				templateRenderer("test/fixtures/template-example"),
+				data,
+			);
 
 			// Existing sidebar must be left untouched (false side of !sidebarItems).
 			expect(data.sidebarItems).toBe(existingSidebar);
@@ -3862,13 +3823,13 @@ describe("DoculaBuilder", () => {
 				siteUrl: "http://example.com",
 				siteTitle: "Test",
 				siteDescription: "Test Description",
-				sitePath: "test/fixtures/multi-page-site",
-				templatePath: "test/fixtures/template-example",
-				output: "",
 				documents: [],
 			};
 			await expect(
-				renderDocsPages(templateRenderer(data.templatePath), data),
+				renderDocsPages(
+					templateRenderer("test/fixtures/template-example"),
+					data,
+				),
 			).rejects.toThrow("No templates found");
 		});
 

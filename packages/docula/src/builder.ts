@@ -12,6 +12,7 @@ import {
 	saveAIMetadataCache,
 } from "./builder-ai.js";
 import {
+	type BuildManifest,
 	ensureCacheInGitignore,
 	hasAssetsChanged,
 	hashFile,
@@ -27,12 +28,12 @@ import {
 	listAssets,
 	mergeTemplateOverrides,
 } from "./builder-files.js";
-import { writeOutputFiles } from "./builder-output.js";
 import {
-	buildUrlPath,
-	hasUnsafePathSegment,
-	isRemoteUrl,
-} from "./builder-utils.js";
+	type DoculaBuildFile,
+	type DoculaOutputTarget,
+	writeOutputFiles,
+} from "./builder-output.js";
+import { buildUrlPath, isRemoteUrl } from "./builder-utils.js";
 import { DoculaConsole } from "./console.js";
 import {
 	Github,
@@ -40,7 +41,11 @@ import {
 	type GithubOptions,
 } from "./github.js";
 import { DoculaOptions } from "./options.js";
-import { assertSafeOutputRoot, isConfinedRegularFile } from "./path-checks.js";
+import {
+	assertSafeOutputRoot,
+	hasUnsafePathSegment,
+	isConfinedRegularFile,
+} from "./path-checks.js";
 import { safeFetch } from "./safe-fetch.js";
 import { createSiteData } from "./site-data.js";
 import {
@@ -50,21 +55,22 @@ import {
 	loadSiteFiles,
 } from "./site-loader.js";
 import { renderSite } from "./site-render.js";
-import type { DoculaTemplateFiles } from "./template-files.js";
+import {
+	type DoculaTemplateFiles,
+	findTemplateFile,
+} from "./template-files.js";
 import { loadTemplateFiles } from "./template-loader.js";
 import { resolveTemplatePath } from "./template-resolver.js";
 import type {
-	BuildManifest,
 	DoculaChangelogEntry,
 	DoculaData,
 	DoculaOpenApiSpecEntry,
-	DoculaOutputFile,
 	GithubData,
 } from "./types.js";
 
 // Re-export all types for backward compatibility
+export type { BuildManifest } from "./builder-cache.js";
 export type {
-	BuildManifest,
 	DoculaChangelogEntry,
 	DoculaData,
 	DoculaDocument,
@@ -82,7 +88,7 @@ export type DoculaBuilderOptions = {
  */
 export type DoculaBuild = {
 	data: DoculaData;
-	files: DoculaOutputFile[];
+	files: DoculaBuildFile[];
 };
 
 /**
@@ -90,6 +96,7 @@ export type DoculaBuild = {
  */
 type DoculaSite = {
 	data: DoculaData;
+	target: DoculaOutputTarget;
 	templates: DoculaTemplateFiles;
 	assets: DoculaAssetGroup[];
 	manifest: BuildManifest;
@@ -256,10 +263,14 @@ export class DoculaBuilder {
 
 		const openApiSpecs = this.loadOpenApiSpecs();
 		const doculaData = await createSiteData({
-			options: this.options,
-			templatePath: resolvedTemplatePath,
+			options: {
+				...this.options,
+				// The site shows the releases only on the changelog pages
+				enableReleaseChangelog:
+					this.options.enableReleaseChangelog &&
+					findTemplateFile(templates, "changelog") !== undefined,
+			},
 			files: siteFiles,
-			templates,
 			readme: autoReadmeResult?.content,
 			favicon: findFaviconFile(this.options.sitePath),
 			openApiSpecs,
@@ -268,7 +279,8 @@ export class DoculaBuilder {
 				: undefined,
 			onReleaseEntries: async (entries) => this.changeReleaseEntries(entries),
 		});
-		if (doculaData.hasApi) {
+		// Only the API page uses the text of the remote specs
+		if (findTemplateFile(templates, "api") !== undefined) {
 			await this.loadRemoteSpecs(openApiSpecs);
 		}
 
@@ -309,9 +321,15 @@ export class DoculaBuilder {
 			}
 		}
 
+		const target = {
+			sitePath: this.options.sitePath,
+			templatePath: resolvedTemplatePath,
+			output: this.options.output,
+		};
 		const assets = listAssets(
 			this._hash,
 			this._options,
+			target,
 			doculaData,
 			validManifest?.assets ?? {},
 			currentAssetHashes,
@@ -319,6 +337,7 @@ export class DoculaBuilder {
 
 		return {
 			data: doculaData,
+			target,
 			templates,
 			assets,
 			manifest: {
@@ -435,7 +454,7 @@ export class DoculaBuilder {
 	 */
 	private async write(site: DoculaSite, build: DoculaBuild): Promise<void> {
 		this._console.step("Copying assets...");
-		const written = await writeOutputFiles(build.data, build.files);
+		const written = await writeOutputFiles(site.target, build.files);
 
 		for (const group of site.assets) {
 			if (group.step) {

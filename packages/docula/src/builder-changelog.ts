@@ -1,4 +1,3 @@
-import path from "node:path";
 import { Writr, type WritrOptions } from "writr";
 import { resolveJsonLd, resolveOpenGraphData } from "./builder-seo.js";
 import {
@@ -73,7 +72,7 @@ function parseChangelogEntry(
 	const matterData = writr.frontMatter;
 	const markdownContent = writr.body;
 
-	const fileName = path.basename(filePath, path.extname(filePath));
+	const fileName = filePath.replace(/^.*\//, "").replace(/\.[^.]*$/, "");
 	const slug = fileName;
 
 	const isMdx = filePath.endsWith(".mdx");

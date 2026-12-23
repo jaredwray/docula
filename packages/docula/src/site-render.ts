@@ -18,7 +18,11 @@ import {
 	renderSiteMapPage,
 } from "./builder-seo.js";
 import { createTemplateRenderer } from "./template-engine.js";
-import type { DoculaTemplateFiles } from "./template-files.js";
+import {
+	type DoculaTemplateFiles,
+	findTemplateFile,
+	selectTemplates,
+} from "./template-files.js";
 import type {
 	DoculaData,
 	DoculaLogger,
@@ -26,25 +30,59 @@ import type {
 	DoculaSiteOptions,
 } from "./types.js";
 
-export type DoculaRenderInput = {
+export type DoculaRenderInput<Asset extends { path: string }> = {
 	data: DoculaData;
 	options: DoculaSiteOptions;
 	templates: DoculaTemplateFiles;
-	/** The files that the build copies as they are. */
-	assets: DoculaOutputFile[];
-	logger: DoculaLogger;
+	/**
+	 * More files of the site, for example images. The result has each asset as
+	 * it is, in its correct position.
+	 */
+	assets?: Asset[];
+	logger?: DoculaLogger;
+};
+
+const ignoreMessage = () => {};
+const silentLogger: DoculaLogger = {
+	step: ignoreMessage,
+	fileBuilt: ignoreMessage,
+	error: ignoreMessage,
 };
 
 /**
- * Render each page and each feed, and put the assets in the list of files.
- * This function does not read or write the disk.
+ * Add the page templates to the site data. The site has an API page or a
+ * changelog only if the template folder has a template for it.
  */
-export async function renderSite(
-	input: DoculaRenderInput,
-): Promise<DoculaOutputFile[]> {
-	const { data, options, templates, assets, logger } = input;
+function selectPages(
+	data: DoculaData,
+	templates: DoculaTemplateFiles,
+): DoculaData {
+	const hasDocuments = Boolean(data.hasDocuments);
+	const hasChangelog =
+		Boolean(data.hasChangelog) &&
+		findTemplateFile(templates, "changelog") !== undefined;
+	const pageTemplates = selectTemplates(templates, hasDocuments, hasChangelog);
+	return {
+		...data,
+		templates: pageTemplates,
+		hasApi: Boolean(data.hasApi && pageTemplates.api),
+		hasChangelog,
+		enableSearch: Boolean(data.enableSearch) && (hasDocuments || hasChangelog),
+	};
+}
+
+/**
+ * Render each page and each feed, and put the assets in the list of files.
+ * If two files have the same path, the last one has priority. This function
+ * does not read or write the disk.
+ */
+export async function renderSite<Asset extends { path: string } = never>(
+	input: DoculaRenderInput<Asset>,
+): Promise<Array<DoculaOutputFile | Asset>> {
+	const { options, templates, assets = [], logger = silentLogger } = input;
+	const data = selectPages(input.data, templates);
 	const renderTemplate = createTemplateRenderer(templates);
-	const files: DoculaOutputFile[] = [];
+	const files: Array<DoculaOutputFile | Asset> = [];
 
 	// Build the home page (index.html) based on content detection
 	logger.step("Building pages...");
