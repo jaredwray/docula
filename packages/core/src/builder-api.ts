@@ -25,7 +25,7 @@ const writrOptions: WritrOptions = {
  * `swagger.json`, and it is in the folder that the spec URL names.
  */
 function toSpecOutputPath(specUrl: string): string {
-	const urlDir = specUrl.replace(/[?#].*$/, "").replace(/\/[^/]+$/, "");
+	const urlDir = specUrl.split(/[?#]/)[0].replace(/\/[^/]+$/, "");
 	return toOutputPath(urlDir, "swagger.json");
 }
 

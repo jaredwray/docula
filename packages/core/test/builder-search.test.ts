@@ -117,6 +117,13 @@ describe("builder-search", () => {
 			).toBe("Hi");
 		});
 
+		it.each(["<!-- hidden", "<script>hidden", "<style>hidden"])(
+			"drops the text after %s when the block has no end",
+			(html) => {
+				expect(stripHtml(`<p>Visible</p>${html} <p>text</p>`)).toBe("Visible");
+			},
+		);
+
 		it("strips HTML comments, including comments containing '>'", () => {
 			expect(stripHtml("<p>Visible</p><!-- if x > y then hide -->")).toBe(
 				"Visible",
