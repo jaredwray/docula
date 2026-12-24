@@ -121,7 +121,15 @@ See Docula in action with these open source projects that use it for their docum
 * **[Docula.org](https://docula.org)** - Docula's own documentation site, built with Docula ([Source](https://github.com/jaredwray/docula))
 
 # Code of Conduct and Contributing
-[Code of Conduct](CODE_OF_CONDUCT.md) and [Contributing](CONTRIBUTING.md) guidelines.
+
+[Open an issue](https://github.com/jaredwray/docula/issues/new/choose) to report a bug, request a feature, or suggest a documentation change.
+For bugs, include the package version, a small example, and the expected and actual results.
+
+Only maintainers and trusted collaborators can open pull requests.
+[Read why Jared changed how he accepts open source contributions](https://jaredwray.com/blog/open-source-contributions).
+
+See the [contribution guide](https://github.com/jaredwray/docula/blob/main/CONTRIBUTING.md) and [Code of Conduct](https://github.com/jaredwray/docula/blob/main/CODE_OF_CONDUCT.md).
+To report a vulnerability in private, follow the [security policy](https://github.com/jaredwray/docula/blob/main/SECURITY.md).
 
 # Security
 We take the security of Docula seriously and have multiple layers of protection in place:
