@@ -96,6 +96,19 @@ describe("renderSite", () => {
 		},
 	);
 
+	it("renders a page template of an engine that does not accept partials", async () => {
+		const files = await renderSite({
+			data: await makeData(readme),
+			options: defaultSiteOptions,
+			templates: new Map([
+				["home.ejs", "HOME <%= siteTitle %>"],
+				["includes/header.hbs", "HEADER"],
+			]),
+		});
+
+		expect(toTexts(files)["index.html"]).toBe("HOME docula");
+	});
+
 	it("reports an error and renders no home page when the site has no content", async () => {
 		const errors: string[] = [];
 		const files = await renderSite({

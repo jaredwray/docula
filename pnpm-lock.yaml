@@ -198,8 +198,8 @@ importers:
   packages/core:
     dependencies:
       ecto:
-        specifier: ^5.1.3
-        version: 5.1.3
+        specifier: ^5.2.0
+        version: 5.2.0
       writr:
         specifier: ^6.2.0
         version: 6.2.0
@@ -250,8 +250,8 @@ importers:
         specifier: ^2.0.20
         version: 2.0.20
       ecto:
-        specifier: ^5.1.3
-        version: 5.1.3
+        specifier: ^5.2.0
+        version: 5.2.0
       hashery:
         specifier: ^4.0.0
         version: 4.0.0
@@ -1344,8 +1344,8 @@ packages:
   eastasianwidth@0.2.0:
     resolution: {integrity: sha512-I88TYZWc9XiYHRQ4/3c5rjjfgkjhLyW2luGIheGERbNQ6OY7yTybanSpDXZa8y7VUP9YmDcYa+eyq4ca7iLqWA==}
 
-  ecto@5.1.3:
-    resolution: {integrity: sha512-WENCmxwvA+mfBYN1NxZb5JY2/WwyQS7OPfI2Brxvqz8PICttv+aeDS16/TMfY/jhISZWvqgRLfD+LH4Q7NvymQ==}
+  ecto@5.2.0:
+    resolution: {integrity: sha512-Yd30AI7Q01k9tGRLf2lBdhP79UFxxvR2K04HqSEWuwsvWVyKoWmhJTJtNKYnJtUW9KiRE/tHcBuU/HfcP+wOIQ==}
     engines: {node: '>=22.18.0'}
 
   ejs@7.0.2:
@@ -3331,7 +3331,7 @@ snapshots:
 
   eastasianwidth@0.2.0: {}
 
-  ecto@5.1.3:
+  ecto@5.2.0:
     dependencies:
       '@jaredwray/fumanchu': 4.7.5
       cacheable: 2.5.0

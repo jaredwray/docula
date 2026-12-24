@@ -2,6 +2,10 @@ packages:
   - "packages/*"
 
 minimumReleaseAge: 10080 # 7 days, in minutes
+# The maintainer of Docula published ecto@5.2.0 on 2026-12-24. Remove this
+# exception after 2026-12-31.
+minimumReleaseAgeExclude:
+  - "ecto@5.2.0"
 minimumReleaseAgeStrict: true
 minimumReleaseAgeIgnoreMissingTime: false
 blockExoticSubdeps: true
