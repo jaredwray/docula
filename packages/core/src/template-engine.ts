@@ -13,13 +13,14 @@ export type DoculaRenderTemplate = (
 
 /**
  * Make a function that renders the page templates from memory. The function
- * registers the partials one time, so make a new one for each build.
+ * reads the partials one time, so make a new one for each build.
  */
 export function createTemplateRenderer(
 	files: DoculaTemplateFiles,
 ): DoculaRenderTemplate {
 	const ecto = new Ecto();
 	const extensions = ecto.handlebars.getExtensions();
+	const partials: Record<string, string> = {};
 	for (const folder of partialFolders) {
 		const prefix = `${folder}/`;
 		for (const [file, content] of files) {
@@ -28,10 +29,7 @@ export function createTemplateRenderer(
 				file.startsWith(prefix) &&
 				extensions.includes(file.slice(dot + 1).toLowerCase())
 			) {
-				ecto.handlebars.engine.registerPartial(
-					file.slice(prefix.length, dot),
-					content,
-				);
+				partials[file.slice(prefix.length, dot)] = content;
 			}
 		}
 	}
@@ -42,6 +40,12 @@ export function createTemplateRenderer(
 			throw new Error(`The template folder has no page template: ${name}`);
 		}
 
-		return ecto.render(source, data, ecto.getEngineByFilePath(name));
+		// Ecto refuses the partials if the engine does not accept them
+		const engineName = ecto.getEngineByFilePath(name);
+		const { supportsPartials } = ecto.getRenderEngine(engineName);
+		return ecto.render(source, data, {
+			engineName,
+			partials: supportsPartials ? partials : undefined,
+		});
 	};
 }
