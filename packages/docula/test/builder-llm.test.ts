@@ -135,34 +135,5 @@ describe("DoculaBuilder - LLM", () => {
 				customLlmsFull,
 			);
 		});
-
-		it("should ignore symbolic linked llms override files", async () => {
-			const sitePath = makeTempDir("custom-llms-symlink-site");
-			const output = makeTempDir("custom-llms-symlink-output");
-			const outside = makeTempDir("custom-llms-symlink-source");
-			const externalMarker = "symlink-override-should-not-be-read";
-			fs.writeFileSync(`${sitePath}/README.md`, "# Site\n\nHome page.\n");
-			fs.writeFileSync(`${outside}/source.txt`, externalMarker);
-			fs.writeFileSync(`${outside}/source-full.txt`, externalMarker);
-			fs.symlinkSync(`${outside}/source.txt`, `${sitePath}/llms.txt`);
-			fs.symlinkSync(`${outside}/source-full.txt`, `${sitePath}/llms-full.txt`);
-
-			const builder = new DoculaBuilder(
-				Object.assign(new DoculaOptions(), {
-					quiet: true,
-					sitePath,
-					output,
-					templatePath: "test/fixtures/template-example/",
-				}),
-			);
-			await builder.build();
-
-			const llms = fs.readFileSync(`${output}/llms.txt`, "utf8");
-			const llmsFull = fs.readFileSync(`${output}/llms-full.txt`, "utf8");
-			expect(llms).toContain("# docula");
-			expect(llmsFull).toContain("# docula");
-			expect(llms).not.toContain(externalMarker);
-			expect(llmsFull).not.toContain(externalMarker);
-		});
 	});
 });

@@ -35,6 +35,11 @@ export type DoculaRenderInput<Asset extends { path: string }> = {
 	options: DoculaSiteOptions;
 	templates: DoculaTemplateFiles;
 	/**
+	 * The template folder on the disk. Only an engine that does not accept
+	 * partials reads it, for example EJS or Liquid.
+	 */
+	templatePath?: string;
+	/**
 	 * More files of the site, for example images. The result has each asset as
 	 * it is, in its correct position.
 	 */
@@ -74,14 +79,14 @@ function selectPages(
 /**
  * Render each page and each feed, and put the assets in the list of files.
  * If two files have the same path, the last one has priority. This function
- * does not read or write the disk.
+ * does not read or write the disk, unless the input has a `templatePath`.
  */
 export async function renderSite<Asset extends { path: string } = never>(
 	input: DoculaRenderInput<Asset>,
 ): Promise<Array<DoculaOutputFile | Asset>> {
 	const { options, templates, assets = [], logger = silentLogger } = input;
 	const data = selectPages(input.data, templates);
-	const renderTemplate = createTemplateRenderer(templates);
+	const renderTemplate = createTemplateRenderer(templates, input.templatePath);
 	const files: Array<DoculaOutputFile | Asset> = [];
 
 	// Build the home page (index.html) based on content detection

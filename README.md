@@ -1,6 +1,6 @@
 # Docula
 
-![Docula](site/logo.svg)
+![Docula](https://docula.org/logo.svg)
 
 # Beautiful Website for Your Projects
 
@@ -143,7 +143,7 @@ We take the security of Docula seriously and have multiple layers of protection 
     <img src="https://app.aikido.dev/assets/badges/full-light-theme.svg" alt="Aikido Security Audit Report" height="40" />
 </a>
 
-For full details, see [SECURITY.md](SECURITY.md) or our [Security Guidelines](https://docula.org/docs/project-guidelines/security/).
+For full details, see [SECURITY.md](https://github.com/jaredwray/docula/blob/main/SECURITY.md) or our [Security Guidelines](https://docula.org/docs/project-guidelines/security/).
 
 # License
 MIT © [Jared Wray](https://jaredwray.com)

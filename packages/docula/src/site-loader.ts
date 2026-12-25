@@ -10,6 +10,7 @@ import {
 	isConfinedDirectory,
 	isConfinedRegularFile,
 	isPathWithinBasePath,
+	isSymbolicLink,
 	toPosixPath,
 } from "./path-checks.js";
 
@@ -56,6 +57,48 @@ export function loadSiteFiles(sitePath: string): DoculaSiteFiles {
 	}
 
 	return files;
+}
+
+/**
+ * Find each symbolic link that hides content of the site. The build does not
+ * follow a link, so the site has no page or asset for it. The function ignores
+ * a name that starts with a dot, because an editor can make such a link. Each
+ * path is relative to the site folder.
+ */
+export function findContentLinks(sitePath: string): string[] {
+	const paths = [
+		...rootFileNames,
+		"favicon.ico",
+		"logo.svg",
+		"logo.png",
+		"logo_horizontal.png",
+		"variables.css",
+		"docs",
+		"changelog",
+		"public",
+		...findSwaggerFiles(sitePath),
+	];
+	return [
+		...paths.filter((name) => isSymbolicLink(`${sitePath}/${name}`)),
+		...findLinksInFolder(sitePath, "docs"),
+		...findLinksInFolder(sitePath, "changelog"),
+	];
+}
+
+function findLinksInFolder(sitePath: string, folder: string): string[] {
+	if (!isConfinedDirectory(`${sitePath}/${folder}`, sitePath)) {
+		return [];
+	}
+
+	return fs
+		.readdirSync(`${sitePath}/${folder}`)
+		.filter((name) => !name.startsWith("."))
+		.flatMap((name) => {
+			const file = `${folder}/${name}`;
+			return isSymbolicLink(`${sitePath}/${file}`)
+				? [file]
+				: findLinksInFolder(sitePath, file);
+		});
 }
 
 /**

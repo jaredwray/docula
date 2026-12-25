@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { Hashery } from "hashery";
+import doculaPkg from "../package.json" with { type: "json" };
 import type { DoculaConsole } from "./console.js";
 import type { DoculaOptions } from "./options.js";
 import {
@@ -11,6 +12,7 @@ import {
 
 export type BuildManifest = {
 	version: 1;
+	doculaVersion: string;
 	configHash: string;
 	templateHash: string;
 	docs: Record<string, string>;
@@ -41,7 +43,8 @@ export function loadBuildManifest(sitePath: string): BuildManifest | undefined {
 		const data = JSON.parse(
 			fs.readFileSync(manifestPath, "utf8"),
 		) as BuildManifest;
-		if (data.version !== 1) {
+		// A different version of Docula can make different output
+		if (data.version !== 1 || data.doculaVersion !== doculaPkg.version) {
 			return undefined;
 		}
 

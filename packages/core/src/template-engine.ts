@@ -13,12 +13,18 @@ export type DoculaRenderTemplate = (
 
 /**
  * Make a function that renders the page templates from memory. The function
- * reads the partials one time, so make a new one for each build.
+ * reads the partials one time, so make a new one for each build. An engine
+ * that does not accept partials, for example EJS, reads its includes from
+ * `templatePath`.
  */
 export function createTemplateRenderer(
 	files: DoculaTemplateFiles,
+	templatePath?: string,
 ): DoculaRenderTemplate {
-	const ecto = new Ecto();
+	// The built-in templates use the markdown helper for the release notes
+	const ecto = new Ecto({
+		engineOptions: { handlebars: { unsafeHelpers: ["markdown"] } },
+	});
 	const extensions = ecto.handlebars.getExtensions();
 	const partials: Record<string, string> = {};
 	for (const folder of partialFolders) {
@@ -45,7 +51,7 @@ export function createTemplateRenderer(
 		const { supportsPartials } = ecto.getRenderEngine(engineName);
 		return ecto.render(source, data, {
 			engineName,
-			partials: supportsPartials ? partials : undefined,
+			...(supportsPartials ? { partials } : { rootTemplatePath: templatePath }),
 		});
 	};
 }

@@ -93,6 +93,8 @@ Documentation pages use a clean white layout with the project logo displayed pro
 
 If neither built-in template fits your needs, you can point Docula at your own template directory. The directory should contain Handlebars (`.hbs`) files matching the structure of the built-in templates.
 
+Docula can also render page templates in EJS or Liquid. These engines read an include from your template directory, for example `<%- include("/includes/name") %>` in EJS.
+
 ### Via config
 
 ```typescript

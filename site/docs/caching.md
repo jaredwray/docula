@@ -7,7 +7,7 @@ order: 20
 
 Docula uses a `.cache` directory inside your site folder to store intermediate build artifacts. This improves rebuild performance by avoiding redundant work when nothing has changed.
 
-The build skips a symbolic link in the site folder. The build also refuses to write through a symbolic link in the output path or in `.cache`. The build refuses an output path when a site path component above that output path is a symbolic link.
+The build stops when [content of the site](/docs/configuration#symbolic-links) is a symbolic link. It also stops when you use template overrides and `.cache` is a symbolic link. The build refuses to write through a symbolic link in the output path or in `.cache`. The build refuses an output path when a site path component above that output path is a symbolic link.
 
 ## What is cached
 
@@ -70,7 +70,7 @@ site/
       manifest.json      # content hashes for all source files
 ```
 
-A config change (for example, a change to `siteTitle`) invalidates the manifest and forces a full rebuild. A template change re-renders all pages.
+A config change (for example, a change to `siteTitle`) invalidates the manifest and forces a full rebuild. A different version of Docula also forces a full rebuild. A template change re-renders all pages.
 
 ## Clearing the cache
 

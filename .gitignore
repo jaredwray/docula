@@ -67,6 +67,7 @@ dist
 
 # Generated files
 /packages/docula/src/embedded-templates.ts
+/packages/docula/README.md
 .DS_Store
 
 # IDE

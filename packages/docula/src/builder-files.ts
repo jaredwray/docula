@@ -346,28 +346,19 @@ export function mergeTemplateOverrides(
 		return resolvedTemplatePath;
 	}
 
-	const templatesDir = path.join(sitePath, "templates");
-	if (!isConfinedDirectory(templatesDir, sitePath)) {
-		return resolvedTemplatePath;
-	}
-
-	if (!isConfinedDirectory(overrideDir, sitePath)) {
-		console.warn(`Skip the symbolic link at ${overrideDir}`);
-		return resolvedTemplatePath;
-	}
-
-	const cacheRoot = path.join(sitePath, ".cache");
-	if (!isSafeCacheDirectory(sitePath, cacheRoot)) {
-		return resolvedTemplatePath;
-	}
-
-	const cacheTemplatesDir = path.join(sitePath, ".cache", "templates");
-	if (!isSafeCacheDirectory(sitePath, cacheTemplatesDir)) {
-		return resolvedTemplatePath;
-	}
-
-	if (!isSafeCacheDirectory(sitePath, cacheDir)) {
-		return resolvedTemplatePath;
+	// Without the overrides, the site has the wrong design and the build passes
+	for (const directory of [
+		path.join(sitePath, "templates"),
+		overrideDir,
+		path.join(sitePath, ".cache"),
+		path.join(sitePath, ".cache", "templates"),
+		cacheDir,
+	]) {
+		if (!isSafeCacheDirectory(sitePath, directory)) {
+			throw new Error(
+				`Docula cannot apply the template overrides, because this path is not a folder in the site folder: ${directory}`,
+			);
+		}
 	}
 
 	const overrideFiles = listFilesRecursive(overrideDir);

@@ -40,6 +40,8 @@
     "website:singlepage": "node bin/docula.js dev -s ./test/fixtures/single-page-site --clean",
     "website:nohome": "node bin/docula.js serve -s ./test/fixtures/mega-page-site-no-home-page --watch --clean",
     "website:changelog": "node bin/docula.js serve -s ./test/fixtures/changelog-site --watch --clean",
+    "prepack": "node -e \"fs.copyFileSync('../../README.md', 'README.md')\"",
+    "postpack": "rimraf README.md",
     "prepublishOnly": "pnpm build"
   },
   "keywords": [

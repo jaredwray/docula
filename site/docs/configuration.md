@@ -193,3 +193,15 @@ When both config files exist, Docula loads them in this order (first found wins)
 | `allowedAssets` | `string[]` | *(see [Assets & Public Folder](/docs/assets))* | File extensions to copy from `docs/` and `changelog/` to output |
 
 The build rejects a `docsPath`, `apiPath`, or `changelogPath` value that contains a `..` segment. The build accepts a `.` segment and removes that segment from the value.
+
+## Symbolic Links
+
+Docula does not follow symbolic links to the content of your site. The build stops if one of these paths in the site folder is a symbolic link:
+
+- `docs`, `changelog`, or `public`
+- A file or a folder in `docs` or `changelog`, unless its name starts with a dot
+- `README.md`, `announcement.md`, `variables.css`, `robots.txt`, `llms.txt`, or `llms-full.txt`
+- `favicon.ico`, `logo.svg`, `logo.png`, or `logo_horizontal.png`
+- `api/swagger.json`, or `swagger.json` in a folder of `api`
+
+The error message gives the path of each link. Replace each link with the file or the folder. If `README.md` is a link to the README of your project, remove the link. The `autoReadme` option then uses that README.
