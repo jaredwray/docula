@@ -109,6 +109,49 @@ describe("renderSite", () => {
 		expect(toTexts(files)["index.html"]).toBe("HOME docula");
 	});
 
+	it.each([
+		{ name: "/includes/head", text: "HEAD FOOT A" },
+		{ name: "/part.ejs", text: "PART" },
+		{ name: "/includes/a/same", text: "A" },
+	])("renders the EJS include $name from memory", async ({ name, text }) => {
+		const files = await renderSite({
+			data: await makeData(readme),
+			options: defaultSiteOptions,
+			templates: new Map([
+				["home.ejs", `<%- include("${name}") %>`],
+				["part.ejs", "PART"],
+				[
+					"includes/head.ejs",
+					'HEAD <%- include("./foot") %> <%- include("a/same.ejs") %>',
+				],
+				["includes/foot.ejs", "FOOT"],
+				["includes/a/same.ejs", "A"],
+				["includes/b/same.ejs", "B"],
+			]),
+		});
+
+		expect(toTexts(files)["index.html"]).toBe(text);
+	});
+
+	it.each(["/includes/missing", "same"])(
+		"refuses the EJS include %s that no single file matches",
+		async (name) => {
+			const rendering = renderSite({
+				data: await makeData(readme),
+				options: defaultSiteOptions,
+				templates: new Map([
+					["home.ejs", `<%- include("${name}") %>`],
+					["includes/a/same.ejs", "A"],
+					["includes/b/same.ejs", "B"],
+				]),
+			});
+
+			await expect(rendering).rejects.toThrow(
+				`The template folder has no single file for the include: ${name}`,
+			);
+		},
+	);
+
 	it("reports an error and renders no home page when the site has no content", async () => {
 		const errors: string[] = [];
 		const files = await renderSite({

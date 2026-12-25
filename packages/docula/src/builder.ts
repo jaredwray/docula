@@ -167,7 +167,6 @@ export class DoculaBuilder {
 			data: site.data,
 			options: this.options,
 			templates: site.templates,
-			templatePath: site.target.templatePath,
 			assets: site.assets.flatMap((group) => group.files),
 			logger: this._console,
 		});

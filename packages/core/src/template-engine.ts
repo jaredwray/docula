@@ -13,17 +13,21 @@ export type DoculaRenderTemplate = (
 
 /**
  * Make a function that renders the page templates from memory. The function
- * reads the partials one time, so make a new one for each build. An engine
- * that does not accept partials, for example EJS, reads its includes from
- * `templatePath`.
+ * reads the partials one time, so make a new one for each build.
  */
 export function createTemplateRenderer(
 	files: DoculaTemplateFiles,
-	templatePath?: string,
 ): DoculaRenderTemplate {
-	// The built-in templates use the markdown helper for the release notes
 	const ecto = new Ecto({
-		engineOptions: { handlebars: { unsafeHelpers: ["markdown"] } },
+		engineOptions: {
+			// The built-in templates use this helper for the release notes
+			handlebars: { unsafeHelpers: ["markdown"] },
+			// These two engines get their includes from memory
+			ejs: {
+				includer: (name: string) => ({ template: findInclude(files, name) }),
+			},
+			liquid: { templates: Object.fromEntries(files) },
+		},
 	});
 	const extensions = ecto.handlebars.getExtensions();
 	const partials: Record<string, string> = {};
@@ -51,7 +55,29 @@ export function createTemplateRenderer(
 		const { supportsPartials } = ecto.getRenderEngine(engineName);
 		return ecto.render(source, data, {
 			engineName,
-			...(supportsPartials ? { partials } : { rootTemplatePath: templatePath }),
+			partials: supportsPartials ? partials : undefined,
 		});
 	};
+}
+
+/**
+ * Get the text of an EJS include. The name is a path from the template folder.
+ * EJS does not tell which file has the include. Thus, a path that is relative
+ * to that file must match the end of only one path.
+ */
+function findInclude(files: DoculaTemplateFiles, name: string): string {
+	const file = name
+		.replace(/^[./]*\//, "")
+		.replace(/(^|\/)([^./]+)$/, "$1$2.ejs");
+	const matches = [...files.keys()].filter((key) => key.endsWith(`/${file}`));
+	const content = files.get(
+		files.has(file) || matches.length !== 1 ? file : matches[0],
+	);
+	if (content === undefined) {
+		throw new Error(
+			`The template folder has no single file for the include: ${name}`,
+		);
+	}
+
+	return content;
 }
