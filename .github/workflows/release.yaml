@@ -83,6 +83,7 @@ jobs:
         mkdir -p packed
         pnpm pack --out packed/docula.tgz
         tar -xOf packed/docula.tgz package/LICENSE | cmp ../../LICENSE -
+        tar -xOf packed/docula.tgz package/README.md | cmp ../../README.md -
 
     - name: Upload package
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

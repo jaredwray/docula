@@ -19,6 +19,7 @@ import {
 	renderSite,
 } from "@docula/core/html";
 import { Hashery } from "hashery";
+import doculaPkg from "../package.json" with { type: "json" };
 import {
 	createAIModel,
 	enrichChangelogEntries,
@@ -60,9 +61,11 @@ import {
 	assertSafeOutputRoot,
 	hasUnsafePathSegment,
 	isConfinedRegularFile,
+	isSymbolicLink,
 } from "./path-checks.js";
 import { safeFetch } from "./safe-fetch.js";
 import {
+	findContentLinks,
 	findFaviconFile,
 	findSwaggerFiles,
 	loadOpenApiSpecFile,
@@ -152,6 +155,7 @@ export class DoculaBuilder {
 		// Validate the options
 		this.validateOptions(this.options);
 		assertSafeOutputRoot(this.options.sitePath, this.options.output);
+		this.rejectContentLinks();
 
 		const site = await this.load();
 		if (!site) {
@@ -344,6 +348,7 @@ export class DoculaBuilder {
 			assets,
 			manifest: {
 				version: 1,
+				doculaVersion: doculaPkg.version,
 				configHash: currentConfigHash,
 				templateHash: currentTemplateHash,
 				docs: currentDocHashes,
@@ -478,66 +483,27 @@ export class DoculaBuilder {
 		saveBuildManifest(this.options.sitePath, site.manifest);
 	}
 
+	/**
+	 * Throw when a symbolic link hides content. Without the error, the site has
+	 * no page for that content and the build passes.
+	 */
+	private rejectContentLinks(): void {
+		const { sitePath } = this.options;
+		const links = findContentLinks(sitePath).map((name) =>
+			path.join(sitePath, name),
+		);
+		if (links.length > 0) {
+			throw new Error(
+				`Docula does not follow symbolic links in the site folder. Replace each link with the file or the folder: ${links.join(", ")}`,
+			);
+		}
+	}
+
 	private warnSkippedSymbolicLinks(): void {
-		const sitePath = this.options.sitePath;
-		const namedPaths = [
-			"README.md",
-			"announcement.md",
-			"favicon.ico",
-			"logo.svg",
-			"logo.png",
-			"logo_horizontal.png",
-			"variables.css",
-			"robots.txt",
-			"llms.txt",
-			"llms-full.txt",
-			"docs",
-			"changelog",
-			"templates",
-			".cache",
-			".gitignore",
-			path.join("api", "swagger.json"),
-			"public",
-		];
-
-		for (const name of namedPaths) {
-			this.warnIfSymbolicLink(path.join(sitePath, name));
-		}
-
-		this.warnSymbolicLinksInTree(path.join(sitePath, "docs"));
-		this.warnSymbolicLinksInTree(path.join(sitePath, "changelog"));
-	}
-
-	private warnIfSymbolicLink(filePath: string): void {
-		try {
-			if (fs.lstatSync(filePath).isSymbolicLink()) {
+		for (const name of [".cache", ".gitignore"]) {
+			const filePath = path.join(this.options.sitePath, name);
+			if (isSymbolicLink(filePath)) {
 				this._console.warn(`Skip the symbolic link at ${filePath}`);
-			}
-		} catch {
-			// A missing path needs no warning.
-		}
-	}
-
-	private warnSymbolicLinksInTree(dirPath: string): void {
-		let entries: fs.Dirent[];
-		try {
-			if (fs.lstatSync(dirPath).isSymbolicLink()) {
-				return;
-			}
-			entries = fs.readdirSync(dirPath, { withFileTypes: true });
-		} catch {
-			return;
-		}
-
-		for (const entry of entries) {
-			const entryPath = path.join(dirPath, entry.name);
-			if (entry.isSymbolicLink()) {
-				this._console.warn(`Skip the symbolic link at ${entryPath}`);
-				continue;
-			}
-
-			if (entry.isDirectory()) {
-				this.warnSymbolicLinksInTree(entryPath);
 			}
 		}
 	}

@@ -3,6 +3,7 @@ import path from "node:path";
 import { CacheableNet } from "@cacheable/net";
 import { Hashery } from "hashery";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import doculaPkg from "../package.json" with { type: "json" };
 import { DoculaBuilder, type DoculaBuilderOptions } from "../src/builder.js";
 import {
 	hasAssetsChanged,
@@ -1350,6 +1351,7 @@ describe("DoculaBuilder", () => {
 				// Save a manifest
 				const manifest = {
 					version: 1 as const,
+					doculaVersion: doculaPkg.version,
 					configHash: "abc",
 					templateHash: "def",
 					docs: { "docs/index.md": "hash1" },
@@ -1368,6 +1370,95 @@ describe("DoculaBuilder", () => {
 				fs.rmSync(sitePath, { recursive: true, force: true });
 			}
 		});
+
+		it.each([
+			{ name: "no version", doculaVersion: undefined },
+			{ name: "a different version", doculaVersion: "3.0.3-other" },
+		])(
+			"should build again when the last build has $name",
+			async ({ doculaVersion }) => {
+				const options = new DoculaOptions();
+				options.quiet = true;
+				options.sitePath = makeTempDir("version-site");
+				options.output = makeTempDir("version-output");
+				fs.writeFileSync(`${options.sitePath}/README.md`, "# Site");
+				const builder = new DoculaBuilder(options);
+				await builder.build();
+				expect(await builder.build()).toBeUndefined();
+
+				const manifestPath = `${options.sitePath}/.cache/build/manifest.json`;
+				const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+				fs.writeFileSync(
+					manifestPath,
+					JSON.stringify({ ...manifest, doculaVersion }),
+				);
+
+				expect(await builder.build()).toBeDefined();
+				expect(await builder.build()).toBeUndefined();
+			},
+		);
+
+		it.each([
+			{ template: "modern", folder: "README.md" },
+			{ template: "classic", folder: "README.md" },
+			{ template: "classic", folder: "docs" },
+		])(
+			"should render the release notes on the $template home page of a site with $folder",
+			async ({ template, folder }) => {
+				const options = new DoculaOptions();
+				options.quiet = true;
+				options.githubPath = "owner/repo";
+				options.template = template;
+				options.sitePath = makeTempDir("release-notes-site");
+				options.output = makeTempDir("release-notes-output");
+				fs.writeFileSync(`${options.sitePath}/README.md`, "# Site");
+				if (folder === "docs") {
+					fs.mkdirSync(`${options.sitePath}/docs`);
+					fs.writeFileSync(`${options.sitePath}/docs/index.md`, "# Docs");
+				}
+				vi.spyOn(CacheableNet.prototype, "get").mockImplementation((async (
+					url: string,
+				) => ({
+					data: url.endsWith("releases")
+						? [{ name: "v1", tag_name: "v1", body: "Fix **one** <b>bug</b>" }]
+						: [],
+				})) as never);
+
+				await new DoculaBuilder(options).build();
+
+				const html = fs.readFileSync(`${options.output}/index.html`, "utf8");
+				expect(html.split('class="release-body"')[1]).toContain(
+					"<p>Fix <strong>one</strong> &lt;b&gt;bug&lt;/b&gt;</p>",
+				);
+			},
+		);
+
+		it.each([
+			{ engine: "ejs", source: '<%- include("/includes/name") %>' },
+			{ engine: "liquid", source: '{% render "includes/name.liquid" %}' },
+		])(
+			"should render a file include of a custom $engine template",
+			async ({ engine, source }) => {
+				const options = new DoculaOptions();
+				options.quiet = true;
+				options.sitePath = makeTempDir("include-site");
+				options.output = makeTempDir("include-output");
+				options.templatePath = makeTempDir("include-template");
+				fs.writeFileSync(`${options.sitePath}/README.md`, "# Site");
+				fs.mkdirSync(`${options.templatePath}/includes`);
+				fs.writeFileSync(
+					`${options.templatePath}/includes/name.${engine}`,
+					"INCLUDED",
+				);
+				fs.writeFileSync(`${options.templatePath}/home.${engine}`, source);
+
+				await new DoculaBuilder(options).build();
+
+				expect(fs.readFileSync(`${options.output}/index.html`, "utf8")).toBe(
+					"INCLUDED",
+				);
+			},
+		);
 
 		it("should return undefined for corrupt or wrong-version manifest", () => {
 			const sitePath = makeTempDir("diff-manifest-corrupt");

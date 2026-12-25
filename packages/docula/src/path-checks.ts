@@ -62,7 +62,7 @@ export function isConfinedDirectory(
 	}
 }
 
-function isSymbolicLink(filePath: string): boolean {
+export function isSymbolicLink(filePath: string): boolean {
 	try {
 		return fs.lstatSync(filePath).isSymbolicLink();
 	} catch {

@@ -18,7 +18,17 @@ export type DoculaRenderTemplate = (
 export function createTemplateRenderer(
 	files: DoculaTemplateFiles,
 ): DoculaRenderTemplate {
-	const ecto = new Ecto();
+	const ecto = new Ecto({
+		engineOptions: {
+			// The built-in templates use this helper for the release notes
+			handlebars: { unsafeHelpers: ["markdown"] },
+			// These two engines get their includes from memory
+			ejs: {
+				includer: (name: string) => ({ template: findInclude(files, name) }),
+			},
+			liquid: { templates: Object.fromEntries(files) },
+		},
+	});
 	const extensions = ecto.handlebars.getExtensions();
 	const partials: Record<string, string> = {};
 	for (const folder of partialFolders) {
@@ -48,4 +58,26 @@ export function createTemplateRenderer(
 			partials: supportsPartials ? partials : undefined,
 		});
 	};
+}
+
+/**
+ * Get the text of an EJS include. The name is a path from the template folder.
+ * EJS does not tell which file has the include. Thus, a path that is relative
+ * to that file must match the end of only one path.
+ */
+function findInclude(files: DoculaTemplateFiles, name: string): string {
+	const file = name
+		.replace(/^[./]*\//, "")
+		.replace(/(^|\/)([^./]+)$/, "$1$2.ejs");
+	const matches = [...files.keys()].filter((key) => key.endsWith(`/${file}`));
+	const content = files.get(
+		files.has(file) || matches.length !== 1 ? file : matches[0],
+	);
+	if (content === undefined) {
+		throw new Error(
+			`The template folder has no single file for the include: ${name}`,
+		);
+	}
+
+	return content;
 }
