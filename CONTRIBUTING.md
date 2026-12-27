@@ -37,6 +37,7 @@ We credit contributors in issues, pull requests, and release notes. We usually r
 
 The repository uses a pnpm workspace. The `docula` package is in `packages/docula/`.
 The `@docula/core` package is in `packages/core/`. It has the in-memory rendering code.
+Each package has its own version. The release workflow stages only the versions that npm does not have.
 The root commands `pnpm build` and `pnpm test` run the scripts in each workspace package.
 To build one package, run `pnpm --filter <package-name> build`.
 
