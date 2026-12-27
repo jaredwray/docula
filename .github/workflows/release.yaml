@@ -45,6 +45,8 @@ jobs:
   build:
     needs: [aikido-gate]
     runs-on: ubuntu-latest
+    outputs:
+      packages: ${{ steps.select.outputs.packages }}
 
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -72,29 +74,69 @@ jobs:
       run: sfw pnpm --filter docula... install --frozen-lockfile
 
     - name: Build
-      run: pnpm --filter docula build
+      run: pnpm --filter docula... build
 
     - name: Testing
       run: pnpm --filter docula... test:ci
 
     - name: Pack
-      working-directory: packages/docula
       run: |
         mkdir -p packed
-        pnpm pack --out packed/docula.tgz
-        tar -xOf packed/docula.tgz package/LICENSE | cmp ../../LICENSE -
-        tar -xOf packed/docula.tgz package/README.md | cmp ../../README.md -
+        (cd packages/docula && pnpm pack --out ../../packed/docula.tgz)
+        (cd packages/core && pnpm pack --out ../../packed/docula-core.tgz)
+        tar -xOf packed/docula.tgz package/LICENSE | cmp LICENSE -
+        tar -xOf packed/docula.tgz package/README.md | cmp README.md -
+        tar -xOf packed/docula-core.tgz package/LICENSE | cmp LICENSE -
+        tar -xOf packed/docula-core.tgz package/README.md | cmp packages/core/README.md -
 
-    - name: Upload package
+    # The workspace uses the TypeScript source of core. This step loads the
+    # packed files through the published exports.
+    - name: Load the packed core package
+      working-directory: packages/core
+      run: |
+        mkdir -p packed
+        tar -xzf ../../packed/docula-core.tgz -C packed
+        cd packed/package
+        node --input-type=module -e 'await import("@docula/core"); await import("@docula/core/html");'
+
+    # A release can change only one package. npm refuses a version that it
+    # already has, so select only the new versions.
+    - name: Select the packages to stage
+      id: select
+      run: |
+        packages=()
+        for tarball in docula docula-core; do
+          manifest=$(tar -xOf "packed/$tarball.tgz" package/package.json)
+          name=$(jq -r .name <<< "$manifest")
+          version=$(jq -r .version <<< "$manifest")
+          status=$(curl -sS --retry 3 -o /dev/null -w '%{http_code}' "https://registry.npmjs.org/$name/$version")
+          case "$status" in
+            404) packages+=("$tarball") ;;
+            200) echo "::notice::npm already has $name@$version" ;;
+            *) echo "::error::npm returned $status for $name@$version"; exit 1 ;;
+          esac
+        done
+        if [ "${#packages[@]}" -eq 0 ]; then
+          echo "::error::npm already has each package version"
+          exit 1
+        fi
+        echo "packages=$(jq -cn '$ARGS.positional' --args "${packages[@]}")" >> "$GITHUB_OUTPUT"
+
+    - name: Upload packages
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
-        name: docula-package
-        path: packages/docula/packed/docula.tgz
+        name: packages
+        path: packed/*.tgz
         if-no-files-found: error
 
   stage:
     needs: build
     runs-on: ubuntu-latest
+    strategy:
+      # A failure of one package does not stop the other package
+      fail-fast: false
+      matrix:
+        package: ${{ fromJSON(needs.build.outputs.packages) }}
     permissions:
       contents: read
       id-token: write
@@ -125,11 +167,13 @@ jobs:
     - name: Prepare pnpm
       run: corepack prepare
 
-    - name: Download package
+    - name: Download packages
       uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
-        name: docula-package
+        name: packages
         path: packed
 
     - name: Stage publish
-      run: pnpm stage publish ./packed/docula.tgz --access public --provenance --no-git-checks --ignore-scripts
+      env:
+        PACKAGE: ${{ matrix.package }}
+      run: pnpm stage publish "./packed/$PACKAGE.tgz" --access public --provenance --no-git-checks --ignore-scripts

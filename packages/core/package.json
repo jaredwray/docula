@@ -1,12 +1,24 @@
 {
   "name": "@docula/core",
-  "version": "0.0.0",
-  "private": true,
+  "version": "0.1.0",
   "description": "In-memory site rendering for Docula",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
     "./html": "./src/html.ts"
+  },
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js"
+      },
+      "./html": {
+        "types": "./dist/html.d.ts",
+        "import": "./dist/html.js"
+      }
+    }
   },
   "repository": {
     "type": "git",
@@ -24,8 +36,17 @@
     "lint": "biome check --write --error-on-warnings",
     "lint:ci": "biome check --error-on-warnings",
     "test": "vitest run --coverage",
-    "test:ci": "pnpm lint:ci && pnpm test"
+    "test:ci": "pnpm lint:ci && pnpm test",
+    "prepublishOnly": "pnpm build"
   },
+  "keywords": [
+    "docula",
+    "static-site-generator",
+    "documentation",
+    "in-memory",
+    "markdown",
+    "openapi"
+  ],
   "dependencies": {
     "ecto": "^5.2.0",
     "writr": "^6.2.0"
@@ -39,5 +60,8 @@
     "typescript": "^7.0.2",
     "vite": "^8.4.2",
     "vitest": "^5.1.2"
-  }
+  },
+  "files": [
+    "dist"
+  ]
 }
