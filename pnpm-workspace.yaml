@@ -1,6 +1,12 @@
 packages:
   - "packages/*"
 
+# style-to-object 2.0.2 pins inline-style-parser 0.2.9.
+# GHSA-wpgp-r9j3-rqqg needs 0.2.11.
+# style-to-object 2.0.4 is still inside the 7-day cooldown.
+overrides:
+  inline-style-parser: 0.2.11
+
 minimumReleaseAge: 10080 # 7 days, in minutes
 # The maintainer of Docula published ecto@5.2.0 on 2026-12-24. Remove this
 # exception after 2026-12-31.
